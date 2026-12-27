@@ -8,15 +8,17 @@ struct RootView: View {
     @State private var navigator = LibraryNavigator.shared
     @State private var subtitleSearch = SubtitleSearch.shared
     @Environment(\.openWindow) private var openWindow
-    private let theme = Theme.lamplight
+    @State private var themes = ThemeModel.shared
+    private var theme: Theme { themes.current }
 
     var body: some View {
         ZStack {
             // Kept while a video plays, so the place in the list is not lost.
             LibraryScreen()
                 .opacity(player.hasVideo ? 0 : 1)
-                .disabled(player.hasVideo)
-                .accessibilityHidden(player.hasVideo)
+                .disabled(player.hasVideo || navigator.isSearching)
+                .accessibilityHidden(player.hasVideo || navigator.isSearching)
+            if navigator.isSearching, !player.hasVideo { LibrarySearchView() }
             if player.hasVideo { PlayerView() }
         }
         .frame(minWidth: 760, minHeight: 420)
@@ -35,10 +37,12 @@ struct RootView: View {
         }
         .sheet(isPresented: $navigator.showsFolders) { FoldersView().environment(\.theme, theme) }
         .sheet(item: $navigator.matching) { MatchView(title: $0).environment(\.theme, theme) }
+        .sheet(item: $navigator.merging) { MergeView(show: $0).environment(\.theme, theme) }
+        .sheet(item: $navigator.splitting) { SplitView(show: $0).environment(\.theme, theme) }
         .sheet(item: $subtitleSearch.target) { SubtitleSearchView(target: $0).environment(\.theme, theme) }
         .modifier(
             LibraryAlert(
-                isActive: !navigator.showsFolders && navigator.matching == nil && subtitleSearch.target == nil))
+                isActive: !navigator.hasSheet && subtitleSearch.target == nil))
         .onChange(of: library.outline) { navigator.checkShow() }
     }
 }

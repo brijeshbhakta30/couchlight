@@ -51,6 +51,8 @@ struct HomeView: View {
             if artwork.keyState == .missing || artwork.keyState == .rejected {
                 SettingsLink { Text("Add Artwork…") }.help("Get posters and descriptions from TMDB")
             }
+            Button { navigator.search() } label: { Label("Search", systemImage: "magnifyingglass") }
+                .help("Or start typing")
             Button("Open File…") { PlayerWindow.chooseVideo() }
             Button("Folders") { navigator.showsFolders = true }
         }

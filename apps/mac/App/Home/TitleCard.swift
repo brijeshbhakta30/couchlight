@@ -46,6 +46,8 @@ struct TitleCard: View {
             switch title {
             case .show(let show):
                 WatchedMenu(files: show.files, isWatched: show.isWatched, hasHistory: show.hasHistory)
+                Divider()
+                GroupingMenu(show: show)
             case .movie(let movie): FileMenu(files: movie.files, state: movie.state)
             }
             MatchButton(title: title)

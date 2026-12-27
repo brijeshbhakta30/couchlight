@@ -216,6 +216,7 @@ private struct ShortcutList: View {
                     row("Full screen", "Double-click")
                 }
                 Section("Library") {
+                    row("Search", "Start typing")
                     row("Move around", "← → ↑ ↓")
                     row("Open or play", "Return")
                     row("Play the next episode when offered", "Return")
