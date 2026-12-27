@@ -1,0 +1,87 @@
+import Foundation
+import GRDB
+
+/// The library's SQLite file. Reads and writes can happen at the same time.
+public struct LibraryDatabase: Sendable {
+    public let writer: any DatabaseWriter
+
+    /// Opens the database, creating or upgrading it if needed.
+    public init(at url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        writer = try DatabasePool(path: url.path)
+        try Self.migrator.migrate(writer)
+    }
+
+    /// Never change a migration that has been released. Add another one.
+    private static var migrator: DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+        migrator.registerMigration("1 library") { db in
+            try db.create(table: "libraryFolder") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("volumeID", .text).notNull()
+                t.column("volumePath", .text).notNull()
+                t.column("lastPath", .text).notNull()
+                t.column("lastScanned", .datetime)
+                t.column("isAvailable", .boolean).notNull()
+                t.uniqueKey(["volumeID", "volumePath"])
+            }
+            for table in ["show", "movie"] {
+                try db.create(table: table) { t in
+                    t.autoIncrementedPrimaryKey("id")
+                    t.column("title", .text).notNull()
+                    t.column("groupingKey", .text).notNull()
+                    t.column("year", .integer)
+                }
+                // SQLite treats every missing year as different, so give them all the same number.
+                try db.execute(
+                    sql: "CREATE UNIQUE INDEX \(table)Key ON \(table)(groupingKey, ifnull(year, 0))")
+            }
+            try db.create(table: "season") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("showID", .integer).notNull().references("show", onDelete: .cascade)
+                t.column("number", .integer).notNull()
+                t.uniqueKey(["showID", "number"])
+            }
+            try db.create(table: "episode") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("seasonID", .integer).notNull().references("season", onDelete: .cascade)
+                t.column("number", .integer).notNull()
+                t.column("title", .text)
+                t.uniqueKey(["seasonID", "number"])
+            }
+            try db.create(table: "mediaFile") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("folderID", .integer).notNull()
+                    .references("libraryFolder", onDelete: .cascade)
+                t.column("path", .text).notNull()
+                t.column("size", .integer).notNull()
+                t.column("modified", .double).notNull()
+                t.column("fingerprint", .text).indexed()
+                t.column("duration", .double)
+                t.column("width", .integer)
+                t.column("height", .integer)
+                t.column("dynamicRange", .text)
+                t.column("detailAttempts", .integer).notNull()
+                t.column("hasDetails", .boolean).notNull()
+                t.column("movieID", .integer).indexed().references("movie", onDelete: .setNull)
+                t.column("seasonID", .integer).indexed().references("season", onDelete: .setNull)
+                t.uniqueKey(["folderID", "path"])
+            }
+            try db.create(table: "mediaFileEpisode") { t in
+                t.column("fileID", .integer).notNull().references("mediaFile", onDelete: .cascade)
+                t.column("episodeID", .integer).notNull().indexed()
+                    .references("episode", onDelete: .cascade)
+                t.primaryKey(["fileID", "episodeID"])
+            }
+            try db.create(table: "playbackRecord") { t in
+                t.primaryKey("fingerprint", .text)
+                t.column("position", .double).notNull()
+                t.column("duration", .double).notNull()
+                t.column("isWatched", .boolean).notNull()
+                t.column("lastPlayed", .datetime).notNull()
+            }
+        }
+        return migrator
+    }
+}

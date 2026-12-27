@@ -10,6 +10,10 @@ struct PlayerMenus: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") { PlayerWindow.chooseVideo() }.keyboardShortcut("o")
             RecentMenu(player: player)
+            Divider()
+            Button("Add Library Folder…") { LibraryModel.shared.chooseFolder() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Rescan Library") { LibraryModel.shared.rescan() }
         }
         CommandMenu("Playback") {
             CommandButton(.playPause)

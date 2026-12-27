@@ -9,15 +9,23 @@ struct CouchlightApp: App {
             PlayerView()
                 #if DEBUG
                     .task { await PlaybackCheck.runIfRequested() }
+                    .task { await LibraryCheck.runIfRequested() }
                 #endif
         }
         .defaultSize(width: 1100, height: 680)
         .commands { PlayerMenus(player: .shared) }
+
+        Window("Library", id: LibraryView.windowID) { LibraryView() }
+            .defaultSize(width: 720, height: 620)
+            .keyboardShortcut("l")
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) { PlayerInput.start() }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        PlayerInput.start()
+        LibraryModel.shared.start()
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 

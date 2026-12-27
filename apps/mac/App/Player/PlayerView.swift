@@ -11,6 +11,7 @@ struct PlayerView: View {
     @State private var hideTimer: Task<Void, Never>?
     @State private var typedTime = ""
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -96,6 +97,7 @@ struct PlayerView: View {
             VStack(spacing: 12) {
                 Button("Open a video") { PlayerWindow.chooseVideo() }.controlSize(.large)
                 Text("Or drop one here").foregroundStyle(.secondary)
+                Button("Library") { openWindow(id: LibraryView.windowID) }
             }
             .environment(\.colorScheme, .dark)
         } else if player.state == .loading {

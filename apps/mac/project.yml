@@ -45,6 +45,12 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSApplicationCategoryType: public.app-category.video
+        # Shown when macOS asks whether the app may read these places.
+        NSDesktopFolderUsageDescription: To find and play the videos in folders you add.
+        NSDocumentsFolderUsageDescription: To find and play the videos in folders you add.
+        NSDownloadsFolderUsageDescription: To find and play the videos in folders you add.
+        NSRemovableVolumesUsageDescription: To find and play the videos on drives you add.
+        NSNetworkVolumesUsageDescription: To find and play the videos on drives you add.
 
 schemes:
   Couchlight:

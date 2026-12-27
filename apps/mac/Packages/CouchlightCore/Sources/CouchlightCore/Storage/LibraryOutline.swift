@@ -1,0 +1,119 @@
+import GRDB
+
+/// The whole library, ready to show. IDs name their kind, because every table counts from 1 and a
+/// list would take two rows with the same ID for one.
+public struct LibraryOutline: Equatable, Sendable {
+    public struct Show: Identifiable, Equatable, Sendable {
+        public let show: CouchlightCore.Show
+        public let seasons: [Season]
+        public var id: String { "show \(show.id ?? 0)" }
+        /// What every episode has.
+        public var quality: VideoQuality? {
+            VideoQuality.common(to: seasons.flatMap(\.episodes).compactMap { $0.files.first?.quality })
+        }
+    }
+
+    public struct Season: Identifiable, Equatable, Sendable {
+        public let season: CouchlightCore.Season
+        public let episodes: [Episode]
+        public let unnumbered: [MediaFile]
+        public var id: String { "season \(season.id ?? 0)" }
+    }
+
+    /// In both of these the files are versions of the same video, best first.
+    public struct Episode: Identifiable, Equatable, Sendable {
+        public let episode: CouchlightCore.Episode
+        public let files: [MediaFile]
+        public var id: String { "episode \(episode.id ?? 0)" }
+    }
+
+    public struct Movie: Identifiable, Equatable, Sendable {
+        public let movie: CouchlightCore.Movie
+        public let files: [MediaFile]
+        public var id: String { "movie \(movie.id ?? 0)" }
+    }
+
+    public var folders: [LibraryFolder] = []
+    public var shows: [Show] = []
+    public var movies: [Movie] = []
+    public var fileCount = 0
+    /// Files whose length and quality have not been read yet.
+    public var unreadCount = 0
+
+    public init() {}
+
+    public init(_ db: Database) throws {
+        folders = try LibraryFolder.order(Column("id")).fetchAll(db)
+        let available = Set(folders.filter(\.isAvailable).map(\.id))
+        // A version on a connected drive comes before a better one that cannot be played.
+        let files = try MediaFile.order(Column("path")).fetchAll(db).map { ($0, $0.quality) }
+            .sorted { a, b in
+                let (first, second) = (available.contains(a.0.folderID), available.contains(b.0.folderID))
+                return first != second ? first : VideoQuality.isBetter(a.1, b.1)
+            }.map(\.0)
+        fileCount = files.count
+        unreadCount = files.count {
+            !$0.hasDetails && $0.detailAttempts < 2 && available.contains($0.folderID)
+        }
+
+        let byID = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1.id, $0) })
+        let links = Dictionary(grouping: try MediaFileEpisode.fetchAll(db), by: \.episodeID)
+        let episodes = Dictionary(
+            grouping: try CouchlightCore.Episode.order(Column("number")).fetchAll(db), by: \.seasonID)
+        let seasons = Dictionary(
+            grouping: try CouchlightCore.Season.order(Column("number")).fetchAll(db), by: \.showID)
+        let bySeason = Dictionary(grouping: files) { $0.seasonID }
+        let byMovie = Dictionary(grouping: files) { $0.movieID }
+
+        shows = try CouchlightCore.Show.order(Column("groupingKey"), Column("year")).fetchAll(db)
+            .map { show in
+                Show(
+                    show: show,
+                    seasons: (show.id.flatMap { seasons[$0] } ?? []).map { season in
+                        Season(
+                            season: season,
+                            episodes: (season.id.flatMap { episodes[$0] } ?? []).map { episode in
+                                let indexes = (episode.id.flatMap { links[$0] } ?? [])
+                                    .compactMap { byID[$0.fileID] }.sorted()
+                                return Episode(episode: episode, files: indexes.map { files[$0] })
+                            },
+                            unnumbered: season.id.flatMap { bySeason[$0] } ?? [])
+                    })
+            }
+        movies = try CouchlightCore.Movie.order(Column("groupingKey"), Column("year")).fetchAll(db)
+            .map { movie in Movie(movie: movie, files: movie.id.flatMap { byMovie[$0] } ?? []) }
+    }
+}
+
+extension LibraryFolder {
+    public var rowID: String { "folder \(id ?? 0)" }
+}
+
+extension MediaFile {
+    public var rowID: String { "file \(id ?? 0)" }
+}
+
+extension LibraryDatabase {
+    /// The library now, and again whenever it changes. Quick changes are combined, because reading a
+    /// new folder saves something for every file.
+    public func outlines(every interval: Duration = .milliseconds(500)) -> AsyncThrowingStream<LibraryOutline, Error> {
+        AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let (changes, changed) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            changed.yield()
+            let observation = DatabaseRegionObservation(tracking: .fullDatabase).start(
+                in: writer, onError: { continuation.finish(throwing: $0) }, onChange: { _ in changed.yield() })
+            let task = Task.detached(priority: .userInitiated) {
+                do {
+                    for await _ in changes {
+                        continuation.yield(try await writer.read { try LibraryOutline($0) })
+                        try await Task.sleep(for: interval)
+                    }
+                } catch { continuation.finish(throwing: error) }
+            }
+            continuation.onTermination = { _ in
+                observation.cancel()
+                task.cancel()
+            }
+        }
+    }
+}
