@@ -46,6 +46,8 @@ struct ArtworkImage<Placeholder: View>: View {
                 Color.clear
                     .overlay { Image(decorative: image, scale: 1).resizable().scaledToFill() }
                     .clipped()
+                    // Clipping hides what sticks out, but it would still catch clicks meant for others.
+                    .allowsHitTesting(false)
                     .overlay(alignment: .bottom) { if let caption { Caption(text: caption) } }
             } else {
                 placeholder

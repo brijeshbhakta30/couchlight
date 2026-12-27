@@ -154,8 +154,9 @@ private final class Fixture {
         "The Short Night (2010).mkv",
     ])
     let outline = try fixture.outline
-    func names(_ text: String) -> [String] {
-        outline.search(text).map { find in
+    func names(_ text: String, inShow: String? = nil, elsewhere: Bool = true) -> [String] {
+        let found = outline.search(text, inShow: inShow)
+        return (elsewhere ? found.elsewhere : found.inShow).map { find in
             switch find {
             case .title(let title): title.name
             case .episode(let show, _, let episode): "\(show.name) \(episode.episode.number)"
@@ -168,4 +169,45 @@ private final class Fixture {
     #expect(names("heart") == ["Heart of Stone", "Short Crossing 1"])
     #expect(names("art").isEmpty)
     #expect(names("  ").isEmpty)
+    // A wrong, missing, extra or swapped letter.
+    for typo in ["shart", "shrt", "shoort", "shotr"] { #expect(names(typo) == ["Short Crossing", "The Short Night"]) }
+    #expect(names("zhort").isEmpty)
+    #expect(names("shurd").isEmpty)
+    #expect(names("crossing heart") == ["Short Crossing 1"])
+    #expect(names("short s01e01") == ["Short Crossing 1"])
+    #expect(names("short s02").isEmpty)
+}
+
+@Test func searchesTheOpenShowFirst() async throws {
+    let fixture = try await Fixture([
+        "Signal House/Signal.House.S01E01.Night.Ferry.mkv", "Signal House/Signal.House.S01E02.Salt.mkv",
+        "Signal House/Signal.House.S02E01.Fog.mkv", "Signal House/Signal.House.S02E02.Night.Bell.mkv",
+        "Other/Other.Show.S01E02.Night.Train.mkv", "Night Signal (2004).mkv",
+    ])
+    let outline = try fixture.outline
+    let show = try #require(outline.shows.first { $0.name == "Signal House" })
+    func names(_ finds: [LibraryFind]) -> [String] {
+        finds.map { find in
+            switch find {
+            case .title(let title): title.name
+            case .episode(let show, let season, let episode):
+                "\(show.name) \(season.season.number)x\(episode.episode.number)"
+            }
+        }
+    }
+    let night = outline.search("night", inShow: show.id)
+    #expect(names(night.inShow) == ["Signal House 1x1", "Signal House 2x2"])
+    #expect(names(night.elsewhere) == ["Night Signal", "Other Show 1x2"])
+    #expect(night.all == night.inShow + night.elsewhere)
+    #expect(names(outline.search("signal", inShow: show.id).inShow) == ["Signal House"])
+    // Numbers mean this show's episodes, and do not list everybody else's.
+    for text in ["season 2", "s02"] {
+        let found = outline.search(text, inShow: show.id)
+        #expect(names(found.inShow) == ["Signal House 2x1", "Signal House 2x2"])
+        #expect(found.elsewhere.isEmpty)
+    }
+    #expect(names(outline.search("s2e1", inShow: show.id).all) == ["Signal House 2x1"])
+    #expect(names(outline.search("2x01", inShow: show.id).all) == ["Signal House 2x1"])
+    #expect(names(outline.search("2", inShow: show.id).all) == ["Signal House 1x2", "Signal House 2x2"])
+    #expect(outline.search("2").all.isEmpty)
 }

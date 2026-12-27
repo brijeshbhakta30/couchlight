@@ -197,6 +197,45 @@
             navigator.goHome()
         }
 
+        /// Clicks where a control is, as a mouse would.
+        private static func click(fromRight right: Double, fromTop top: Double) {
+            guard let window = PlayerWindow.current, let view = window.contentView else { return }
+            let place = CGPoint(x: view.bounds.width - right, y: window.contentLayoutRect.maxY - top)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(
+                    with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                else { continue }
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+
+        private static func checkSearchButton(savingTo folder: URL) async {
+            await picture("before-click", in: folder)
+            click(fromRight: 260, fromTop: 44)
+            await expect("clicking Search opens it") { navigator.isSearching }
+            await expect("and the field has the keyboard") { PlayerWindow.current?.firstResponder is NSText }
+            await picture("clicked", in: folder)
+            PlaybackCheck.press("q")
+            await expect("typing goes into the field") { navigator.searchText == "q" }
+            navigator.endSearch()
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let show = model.outline.shows.first(where: { $0.files.count > 1 }) else { return }
+            navigator.open(show)
+            try? await Task.sleep(for: .milliseconds(500))
+            // The page is at most 1000 wide, in the middle.
+            let width = PlayerWindow.current?.contentView?.bounds.width ?? 0
+            click(fromRight: max(width - 1000, 0) / 2 + 73, fromTop: 36)
+            await expect("the show's own Search button opens it") { navigator.isSearching }
+            navigator.searchText = "e1"
+            await picture("search-in-show", in: folder)
+            navigator.searchText = "the"
+            await picture("search-both", in: folder)
+            navigator.endSearch()
+            navigator.goHome()
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+
         private static var openPanel: NSOpenPanel? {
             NSApp.windows.lazy.compactMap { $0 as? NSOpenPanel }.first(where: \.isVisible)
         }
@@ -308,6 +347,7 @@
         // MARK: - Finishing
 
         private static func checkFinishing(savingTo folder: URL) async {
+            await checkSearchButton(savingTo: folder)
             PlaybackCheck.press("q")
             await expect("typing starts a search") { navigator.isSearching && navigator.searchText == "q" }
             try? await Task.sleep(for: .milliseconds(300))
