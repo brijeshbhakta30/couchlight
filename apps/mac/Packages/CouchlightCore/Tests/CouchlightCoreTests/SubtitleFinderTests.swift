@@ -77,3 +77,22 @@ func normalizesLanguages(text: String, code: String) {
 func rejectsNonLanguages(text: String) {
     #expect(LanguageTag.normalize(text) == nil)
 }
+
+@Test func matchesTheSameEpisode() {
+    let video = URL(filePath: "/shows/TvSeries.S01E03.1080p.WEB.mkv")
+    let files = SubtitleFinder.match(
+        ["TvSeries.S01E03.HDTV.eng.srt", "TvSeries.S01E04.HDTV.eng.srt", "Subs/1x03.srt", "Other.S01E03.srt"]
+            .map { URL(filePath: "/shows/" + $0) }, to: video, isOnlyVideo: false)
+    #expect(files.count == 3)
+    #expect(files.allSatisfy { $0.match == .sameEpisode })
+    #expect(files.first { $0.language == "en" }?.isCertain == true)
+    // Another show's file is listed, but never turned on by itself.
+    #expect(files.filter { !$0.isCertain }.map(\.url.lastPathComponent) == ["Other.S01E03.srt"])
+}
+
+@Test func titleWordsAreNotLanguages() {
+    let video = URL(filePath: "/shows/It.S01E03.mkv")
+    let files = SubtitleFinder.match(
+        [URL(filePath: "/shows/It.S01E03.HDTV.srt")], to: video, isOnlyVideo: false)
+    #expect(files.first?.language == nil)
+}

@@ -21,6 +21,9 @@ Needs full Xcode, `brew install xcodegen`, and Node.js for the commit message ch
 # Test the core
 swift test --package-path apps/mac/Packages/CouchlightCore
 
+# Show how a folder's names would be sorted into shows and movies (read-only)
+swift run --package-path apps/mac/Packages/CouchlightCore list-library ~/Movies
+
 # Build and launch the app
 cd apps/mac
 xcodegen generate
