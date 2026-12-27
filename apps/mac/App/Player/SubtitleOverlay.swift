@@ -1,16 +1,21 @@
 import AetherEngine
+import CouchlightCore
 import SwiftUI
 
 /// Draws the current subtitles over the video. The engine decodes them but never draws them.
 struct SubtitleOverlay: View {
     let model: SubtitleModel
+    let layout: PictureLayout
+    /// How far the lowest lines move up, to stay clear of the controls.
+    var lift = 0.0
 
     var body: some View {
-        GeometryReader { geometry in
-            let video = videoFrame(in: geometry.size)
+        // Text stays inside the part that shows. Pictures were made to line up with the whole video.
+        let video = layout.visible
+        GeometryReader { _ in
             ZStack(alignment: .topLeading) {
                 ForEach(imageCues, id: \.cue.id) { item in
-                    let frame = frame(of: item.image, in: video)
+                    let frame = frame(of: item.image, in: layout.picture)
                     Image(decorative: item.image.cgImage, scale: 1)
                         .resizable()
                         .frame(width: frame.width, height: frame.height)
@@ -57,6 +62,7 @@ struct SubtitleOverlay: View {
                 ForEach(cues) { text($0, height: height) }
             }
             .padding(height * 0.05)
+            .padding(.bottom, position <= 3 ? lift : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         }
     }
@@ -64,7 +70,7 @@ struct SubtitleOverlay: View {
     private func text(_ cue: SubtitleCue, height: CGFloat) -> some View {
         let outline = max(height * 0.002, 0.5)
         return styledText(cue)
-            .font(.system(size: max(height * 0.05, 12), weight: .semibold))
+            .font(.system(size: max(height * 0.05, 12) * model.scale, weight: .semibold))
             .foregroundStyle(.white)
             .multilineTextAlignment(.center)
             // Show every line, even when a cue is taller than the video.
@@ -129,19 +135,6 @@ struct SubtitleOverlay: View {
             y: canvas.minY + image.position.minY * canvas.height,
             width: image.position.width * canvas.width,
             height: image.position.height * canvas.height)
-    }
-
-    // MARK: - Geometry
-
-    /// Where the video sits inside the view, without the black bars.
-    private func videoFrame(in size: CGSize) -> CGRect {
-        let video = model.displaySize
-        guard video.width > 0, video.height > 0 else { return CGRect(origin: .zero, size: size) }
-        let scale = min(size.width / video.width, size.height / video.height)
-        let fitted = CGSize(width: video.width * scale, height: video.height * scale)
-        return CGRect(
-            x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2,
-            width: fitted.width, height: fitted.height)
     }
 }
 

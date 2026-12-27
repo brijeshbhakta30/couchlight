@@ -36,6 +36,8 @@ apps/mac/build/Build/Products/Debug/Couchlight.app/Contents/MacOS/Couchlight \
   --check --seconds=5 --window --file=test-videos/hevc-4k-hdr10.mp4
 ```
 
+Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck.swift` lists the other options.
+
 `Couchlight.xcodeproj` and `App/Info.plist` are generated. Change `apps/mac/project.yml` instead, and run `xcodegen generate` again after adding or removing files in `App/`.
 
 ## Conventions
@@ -44,6 +46,7 @@ apps/mac/build/Build/Products/Debug/Couchlight.app/Contents/MacOS/Couchlight \
 - `CouchlightCore` must not import SwiftUI or AppKit.
 - Playback uses AetherEngine, not the MPVKit named in `PLAN.md`: it used about an eighth of the GPU power for 4K HDR. Where the plan names mpv properties, find the AetherEngine equivalent. It needs macOS 14.4.
 - AetherEngine decodes subtitles but does not draw them. `SubtitleOverlay` does, so delay, speed, size and position are ours to build. ASS styles and positions need libass, which is not added yet.
+- Keyboard shortcuts are VLC's Mac defaults, plus plain arrows and M. They replace the key table in `PLAN.md`. Add or change them only in `PlayerCommand.swift`: the menus, key handling and shortcut list are all built from it.
 - Keep one `AetherEngine` for the app's lifetime. Once a video has ended it must be loaded again. `PlayerModel` handles this.
 - Work on one milestone at a time (section 12). At the end, run the tests, report what works and what does not, give steps to check by hand, then stop for approval.
 - Do not add dependencies beyond section 3 without asking. Pin exact versions, and check the current README before using an API.
