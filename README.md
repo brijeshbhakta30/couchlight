@@ -73,9 +73,9 @@ The website is one file, [apps/website/index.html](apps/website/index.html). Ope
 
 Releases are signed with a certificate named **Couchlight**. In GitHub it is kept in the `release` environment as `RELEASE_CERTIFICATE` (the `.p12` file in base64) and `RELEASE_CERTIFICATE_PASSWORD`. Use the same certificate every time, or macOS asks people for permissions again.
 
-1. Push a version tag from `main`, such as `git tag v0.1.0 && git push origin v0.1.0`.
-2. GitHub tests, builds, signs and launches the app, then makes a **draft** release.
-3. Download the draft's DMG, try it, and publish the release.
+1. Check that the tests passed on `main`. The release does not run them again.
+2. Push a version tag from `main`, such as `git tag v0.2.0 && git push origin v0.2.0`.
+3. GitHub builds, signs and launches the app, then **publishes** it as the latest release.
 
 To try the build on your own Mac without a certificate:
 
