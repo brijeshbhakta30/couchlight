@@ -93,6 +93,20 @@ private let episodes = [
     #expect(try f.upNext() == ["Show S1 E3"])
 }
 
+@Test func findsTheNextEpisode() throws {
+    let f = try Fixture(["Show.S00E01.mkv", "Show.S01E01E02.mkv", "Show.S01E03.mkv", "Show.S02E01.mkv", "Film.mkv"])
+    let outline = try f.outline()
+    func next(_ name: String) throws -> String? {
+        let file = try #require(outline.file(at: f.url.appending(path: name)))
+        return outline.episode(after: file)?.label
+    }
+    #expect(try next("Show.S01E01E02.mkv") == "S1 E3")
+    #expect(try next("Show.S01E03.mkv") == "S2 E1")
+    #expect(try next("Show.S02E01.mkv") == nil)
+    #expect(try next("Show.S00E01.mkv") == nil)
+    #expect(try next("Film.mkv") == nil)
+}
+
 @Test func marksByHand() throws {
     let f = try Fixture(episodes)
     f.history.mark([("Show.S01E01.mkv", 1000), ("Show.S01E02.mkv", 1000)], watched: true)

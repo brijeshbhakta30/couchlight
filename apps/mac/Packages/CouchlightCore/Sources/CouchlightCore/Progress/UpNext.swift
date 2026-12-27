@@ -81,6 +81,32 @@ extension LibraryOutline {
             .map { ($0, state.lastPlayed) }
     }
 
+    /// The episode to play after a video, whether or not it has been watched. Follows the season's
+    /// last episode with the next season, and nothing after a special.
+    public func episode(after file: MediaFile) -> EpisodeInShow? {
+        for show in shows {
+            let numbered = show.seasons.filter { $0.season.number > 0 }.flatMap { season in
+                season.episodes.map { EpisodeInShow(show: show, season: season, episode: $0) }
+            }
+            // The last one, because a file can hold two episodes.
+            if let index = numbered.lastIndex(where: { $0.episode.files.contains { $0.id == file.id } }) {
+                return numbered[(index + 1)...].first { $0.episode.files.contains(where: isAvailable) }
+            }
+        }
+        return nil
+    }
+
+    /// The library's file at a place on disk.
+    public func file(at url: URL) -> MediaFile? {
+        let path = url.standardizedFileURL.path
+        for folder in folders where path.hasPrefix(folder.lastPath + "/") {
+            let inside = path.dropFirst(folder.lastPath.count + 1)
+            let files = shows.flatMap(\.files) + movies.flatMap(\.files)
+            if let file = files.first(where: { $0.folderID == folder.id && $0.path == inside }) { return file }
+        }
+        return nil
+    }
+
     /// What the main button on a show's page plays.
     public func mainEpisode(of show: Show) -> EpisodeInShow? {
         if let (next, _) = upNext(in: show), next.episode.files.contains(where: isAvailable) {

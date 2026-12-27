@@ -64,6 +64,8 @@
                         || (engine.hasFirstFrameReadyForDisplay && player.position > 0)
                 }), player.errorMessage == nil
             else {
+                // The reason is looked for after the failure is known.
+                try? await Task.sleep(for: .seconds(1))
                 print("  FAILED \(player.errorMessage ?? "nothing shown within 15 seconds")")
                 return
             }

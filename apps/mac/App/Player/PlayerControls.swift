@@ -17,7 +17,11 @@ struct PlayerControls: View {
                 .font(.title)
                 .frame(width: 28)
                 icon("Forward 10 seconds", "goforward.10") { player.skip(by: 10) }
-                icon("Next video in folder", "forward.end.fill") { player.openNeighbour(1) }
+                if player.nextEpisode == nil {
+                    icon("Next video in folder", "forward.end.fill") { player.openNeighbour(1) }
+                } else {
+                    icon("Next episode", "forward.end.fill") { player.playNext() }
+                }
                 volume
                 Spacer(minLength: 0)
                 menu(player.speed == 1 ? "Speed" : "\(player.speed.formatted())×", "gauge.with.needle") {
