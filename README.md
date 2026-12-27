@@ -54,7 +54,7 @@ Folder paths are never sent.
 
 ## Build it yourself
 
-Needs Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), and Node.js for the commit message checks.
+Needs Xcode 27 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), and Node.js for the commit message checks.
 
 ```sh
 npm install
