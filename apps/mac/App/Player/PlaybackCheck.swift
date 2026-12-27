@@ -94,30 +94,15 @@
             if has("--keys") { await checkKeys() }
             if let hold = values(of: "--hold").first.flatMap(Double.init) {
                 try? await Task.sleep(for: .seconds(hold))
-                if let folder = values(of: "--screenshots").first { saveWindow(of: file, in: folder) }
+                if let folder = values(of: "--screenshots").first, let window {
+                    let name = file.deletingPathExtension().lastPathComponent + "-window.png"
+                    WindowPicture.save(window, to: URL(filePath: folder).appending(path: name))
+                }
             }
         }
 
         private static var selectedSubtitles: String {
             player.subtitleTracks.first { $0.id == player.subtitleTrackID }?.title ?? "off"
-        }
-
-        /// An app may capture its own windows without permission, but Swift hides the function.
-        private static func saveWindow(of file: URL, in folder: String) {
-            typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-            guard let window, let symbol = dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage")
-            else { return print("  window picture=FAILED") }
-            let capture = unsafeBitCast(symbol, to: Capture.self)
-            let onlyThisWindow: UInt32 = 1 << 3
-            let withoutShadow: UInt32 = 1
-            let image = capture(.null, onlyThisWindow, UInt32(window.windowNumber), withoutShadow)?
-                .takeRetainedValue()
-            let url = URL(filePath: folder)
-                .appending(path: file.deletingPathExtension().lastPathComponent + "-window.png")
-            let png = image.flatMap {
-                NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:])
-            }
-            print("  window picture=\((try? png?.write(to: url)) != nil ? "saved" : "FAILED")")
         }
 
         // MARK: - Keys

@@ -24,6 +24,8 @@ final class PlayerModel {
     var dialog: Dialog?
     /// Whether opened files go in the Open Recent menu. Off during automatic checks.
     @ObservationIgnored var remembersFiles = true
+    /// Called when the player starts or stops needing the disk to itself.
+    @ObservationIgnored var busyChanged: ((Bool) -> Void)?
 
     private(set) var audioTracks: [TrackInfo] = []
     private(set) var audioTrackID: Int?
@@ -551,6 +553,7 @@ final class PlayerModel {
         state = newState
         if case .error(let message) = newState { fail(message) }
         updateActivity()
+        busyChanged?(newState == .playing || newState == .loading)
         if newState == .ended, repeats || loopEnd != nil {
             let start = loopEnd == nil ? 0 : loopStart ?? 0
             // Let the engine finish ending before loading again.
