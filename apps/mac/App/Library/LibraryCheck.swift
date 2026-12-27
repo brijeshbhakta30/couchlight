@@ -212,7 +212,19 @@
 
         private static func checkSearchButton(savingTo folder: URL) async {
             await picture("before-click", in: folder)
-            click(fromRight: 260, fromTop: 44)
+            click(fromRight: 92, fromTop: 44)
+            let popover = { NSApp.windows.first { $0.isVisible && $0.className.contains("Popover") } }
+            await expect("the palette shows the themes") { popover() != nil }
+            try? await Task.sleep(for: .milliseconds(600))
+            if let window = popover() { WindowPicture.save(window, to: folder.appending(path: "themes-popover.png")) }
+            popover()?.close()
+            let settings = { NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true } }
+            click(fromRight: 45, fromTop: 44)
+            await expect("the gear opens Settings") { settings() != nil }
+            settings()?.close()
+            PlayerWindow.show()
+            try? await Task.sleep(for: .milliseconds(500))
+            click(fromRight: 354, fromTop: 44)
             await expect("clicking Search opens it") { navigator.isSearching }
             await expect("and the field has the keyboard") { PlayerWindow.current?.firstResponder is NSText }
             await picture("clicked", in: folder)
@@ -225,7 +237,7 @@
             try? await Task.sleep(for: .milliseconds(500))
             // The page is at most 1000 wide, in the middle.
             let width = PlayerWindow.current?.contentView?.bounds.width ?? 0
-            click(fromRight: max(width - 1000, 0) / 2 + 73, fromTop: 36)
+            click(fromRight: max(width - 1000, 0) / 2 + 167, fromTop: 36)
             await expect("the show's own Search button opens it") { navigator.isSearching }
             navigator.searchText = "e1"
             await picture("search-in-show", in: folder)

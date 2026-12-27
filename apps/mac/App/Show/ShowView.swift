@@ -52,6 +52,7 @@ struct ShowView: View {
                 Button { navigator.goHome() } label: { Label("Library", systemImage: "chevron.left") }
                 Spacer()
                 Button { navigator.search() } label: { Label("Search", systemImage: "magnifyingglass") }
+                AppButtons()
             }
             .buttonStyle(SurfaceButtonStyle())
             HStack(alignment: .firstTextBaseline, spacing: 12) {
