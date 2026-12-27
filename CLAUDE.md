@@ -45,6 +45,8 @@ Check scanning with `--database=/tmp/test.sqlite --library=folder` in place of `
 
 `--artwork=folder` checks artwork and matching. Point `--tmdb=http://127.0.0.1:8123/3/` at a stand-in server; with `--database`, the real key and TMDB are never used.
 
+`--subtitles=set` and then `kept` check subtitle files, timing and downloads, with `--opensubtitles=http://127.0.0.1:8124/api/v1/` as a stand-in.
+
 Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck.swift` lists the other options.
 
 `Couchlight.xcodeproj` and `App/Info.plist` are generated. Change `apps/mac/project.yml` instead, and run `xcodegen generate` again after adding or removing files in `App/`.
@@ -56,6 +58,9 @@ Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck
 - Playback uses AetherEngine, not the MPVKit named in `PLAN.md`: it used about an eighth of the GPU power for 4K HDR. Where the plan names mpv properties, find the AetherEngine equivalent. It needs macOS 14.4.
 - AetherEngine decodes subtitles but does not draw them. `SubtitleOverlay` does, so delay, speed, size and position are ours to build. ASS styles and positions need libass, which is not added yet.
 - Keyboard shortcuts are VLC's Mac defaults, plus plain arrows and M. They replace the key table in `PLAN.md`. Add or change them only in `PlayerCommand.swift`: the menus, key handling and shortcut list are all built from it.
+- Subtitle files go through `SubtitlePreparer` before the engine sees them: it finds the encoding and converts SAMI and MicroDVD, always into a temporary copy.
+- Subtitle delay and speed are saved per video and subtitle (`SubtitleAdjustment`), keyed by the subtitle's contents. A season's timing applies only where an episode has none. Lines inside a video are read a minute ahead, so only files can change speed.
+- `SubtitleQuery` holds everything OpenSubtitles is ever sent. Only a search by hash may be called an exact match, and only the file the user picks is downloaded.
 - The database is in `CouchlightCore/Storage`. Never change a released migration, add another. Show and movie rows are rebuilt from the files after each scan by `LibrarySync`, so anything that must survive belongs in its own table, keyed by fingerprint or grouping key.
 - A file's availability is its folder's `isAvailable`. Never delete file rows when a folder cannot be read or looks empty.
 - Watch history belongs to a file's fingerprint, never to its row or path. The rules (resume, watched, what is next) are in `CouchlightCore/Progress`.

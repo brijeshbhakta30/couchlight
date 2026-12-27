@@ -62,6 +62,10 @@ enum PlayerInput {
                 player.declineNext()
                 return true
             }
+            if player.showsSync {
+                player.showsSync = false
+                return true
+            }
             if PlayerWindow.isFullScreen { PlayerWindow.toggleFullScreen() } else { player.stop() }
             return true
         }
@@ -89,7 +93,7 @@ enum PlayerInput {
             if right != 0 { player.skip(by: right * step / 5) }
         } else if up != 0 {
             if event.modifierFlags.contains(.command) {
-                player.setSubtitleScale(player.subtitles.scale + up * step / 200)
+                player.setSubtitleScale(player.subtitles.style.scale + up * step / 200)
             } else {
                 player.setVolume(player.volume + up * step / 400)
             }

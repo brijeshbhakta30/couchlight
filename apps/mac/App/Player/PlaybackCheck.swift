@@ -150,8 +150,14 @@
 
             await key("cmd+=", "=", .command) { player.speed == 1.25 }
             await key("cmd+-", "-", .command) { player.speed == 1 }
-            await key("j", "j") { player.subtitles.delay == 0.05 }
-            await key("h", "h") { player.subtitles.delay == 0 }
+            if player.subtitleTrackID == nil, !player.subtitleTracks.isEmpty {
+                player.cycleSubtitles(1)
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            // Without subtitles there is nothing to move.
+            let moves = player.subtitleTrackID != nil
+            await key("j", "j") { player.subtitles.timing.delay == (moves ? 0.05 : 0) }
+            await key("h", "h") { player.subtitles.timing.delay == 0 }
             await key("a", "a") { player.shape == PictureShape.stretches[0] }
             player.setShape(.original)
             await key("c", "c") { player.shape == PictureShape.crops[0] }

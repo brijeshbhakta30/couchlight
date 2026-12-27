@@ -62,23 +62,16 @@ struct SubtitleOverlay: View {
                 ForEach(cues) { text($0, height: height) }
             }
             .padding(height * 0.05)
-            .padding(.bottom, position <= 3 ? lift : 0)
+            .padding(.bottom, position <= 3 ? max(lift, model.style.raise * height) : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         }
     }
 
     private func text(_ cue: SubtitleCue, height: CGFloat) -> some View {
-        let outline = max(height * 0.002, 0.5)
-        return styledText(cue)
-            .font(.system(size: max(height * 0.05, 12) * model.scale, weight: .semibold))
-            .foregroundStyle(.white)
-            .multilineTextAlignment(.center)
+        styledText(cue)
             // Show every line, even when a cue is taller than the video.
             .fixedSize(horizontal: false, vertical: true)
-            // A dark edge keeps the text readable on any picture.
-            .shadow(color: .black, radius: outline)
-            .shadow(color: .black, radius: outline)
-            .shadow(color: .black, radius: outline * 2, y: outline)
+            .modifier(SubtitleLook(style: model.style, height: height))
     }
 
     private func styledText(_ cue: SubtitleCue) -> Text {

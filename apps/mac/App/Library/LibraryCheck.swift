@@ -18,6 +18,8 @@
     /// - `--history=play` plays part of a show and waits to be killed. `--history=resume` then checks
     ///   what was kept. `--history=drive` plays a film and waits for its drive to be ejected. It
     ///   saves pictures if `--screens` gives a folder.
+    /// - `--subtitles=set` finds, times and downloads subtitles, with `--opensubtitles=http://…/` as a
+    ///   stand-in. `--subtitles=kept` then checks that it was all kept.
     /// - `--list` prints every file with its badges.
     @MainActor
     enum LibraryCheck {
@@ -50,6 +52,14 @@
                 case "next": await checkNextEpisode()
                 default: await checkHistory()
                 }
+                return NSApp.terminate(nil)
+            }
+
+            if let part = value(of: "--subtitles") {
+                player.remembersFiles = false
+                player.toggleMute()
+                await waitUntil { !model.isScanning && model.outline.unreadCount == 0 }
+                if part == "set" { await setSubtitles() } else { await checkKeptSubtitles() }
                 return NSApp.terminate(nil)
             }
 
@@ -270,6 +280,93 @@
                 print("at \(player.position)")
                 try? await Task.sleep(for: .milliseconds(250))
             }
+        }
+
+        // MARK: - Subtitles
+
+        private static func openEpisode(_ index: Int) async {
+            guard let show = longShow else { return }
+            player.stop()
+            model.playBest(of: show.seasons[0].episodes[index].files, fromBeginning: true)
+            await waitUntil(seconds: 10) { player.position > 0.3 && player.isPlaying && player.currentFile != nil }
+            // The text is read, and what was saved is looked up, just after a file is turned on.
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+
+        private static func text(at time: Double) async -> String {
+            if player.isPlaying { player.togglePause() }
+            player.seek(to: time, exact: true)
+            try? await Task.sleep(for: .milliseconds(700))
+            return player.subtitles.visibleCues.compactMap(\.text).joined(separator: "|")
+        }
+
+        private static func setSubtitles() async {
+            let folder = value(of: "--screens").map { URL(filePath: $0) }
+            await openEpisode(0)
+            print("  tracks: \(player.subtitleTracks.map(\.title)) on: \(player.currentFile?.file.url.lastPathComponent ?? "none")")
+            await expect("a file beside the video is turned on") { player.currentFile?.file.language == "en" }
+            let first = await text(at: 5.5)
+            print("  at 5.5 s: \(first) \(first.contains("déjà café") ? "ok" : "FAILED")")
+            player.showsSync = true
+            player.setSubtitleDelay(2)
+            let moved = await text(at: 7.5)
+            print("  2 s later: \(moved == first ? "ok" : "FAILED \(moved)")")
+            let early = await text(at: 5.5)
+            print("  and no longer at the old time: \(early != first ? "ok" : "FAILED")")
+            if let folder { await picture("sync", in: folder) }
+            player.setSubtitleSpeed(madeFor: 25)
+            player.useTimingForSeason()
+            player.setEncoding(.cyrillic)
+            await expect("another encoding is used") { player.currentFile?.prepared.encoding == .cyrillic }
+            try? await Task.sleep(for: .milliseconds(500))
+            let garbled = await text(at: 5.5 * 25 / 23.976 + 2)
+            print("  \(garbled) \(!garbled.isEmpty && !garbled.contains("déjà") ? "ok" : "FAILED")")
+            player.setEncoding(.western)
+            await expect("and back") { player.currentFile?.prepared.encoding == .western }
+            press(.escape)
+            await expect("Esc closes the panel, not the video") { !player.showsSync && player.hasVideo }
+
+            await openEpisode(1)
+            await expect("one in a Subs folder is turned on") { player.currentFile?.file.match == .ownFolder }
+            await expect("with the season's timing") { player.subtitles.timing.delay == 2 && player.subtitles.timing.speed != 1 }
+            await openEpisode(2)
+            let sami = await text(at: 7.5)
+            print("  a SAMI file: \(sami) \(sami.contains("Salt & light") ? "ok" : "FAILED")")
+
+            await openEpisode(1)
+            let search = SubtitleSearch.shared
+            search.open(player)
+            await waitUntil(seconds: 10) { search.access == .ready(account: nil) }
+            try? await Task.sleep(for: .seconds(2))
+            if let folder, let sheet = PlayerWindow.current?.attachedSheet {
+                WindowPicture.save(sheet, to: folder.appending(path: "search.png"))
+            }
+            guard let url = player.url, let found = try? await search.search(url, text: nil, language: "en") else {
+                return print("  searching: FAILED")
+            }
+            print("  found: \(found.map { "\($0.id)\($0.isExactMatch ? " exact" : "")" })")
+            do { try await search.download(found[0], for: url) } catch { print("  download: FAILED \(error)") }
+            await expect("the download is turned on") { player.currentFile?.file.match == .downloaded }
+            search.target = nil
+            print("  downloads left: \(search.remaining ?? -1)")
+            player.setSubtitleTiming(SubtitleTiming())
+            let online = await text(at: 5.5)
+            print("  at 5.5 s: \(online) \(online.contains("downloaded") ? "ok" : "FAILED")")
+            player.stop()
+            player.history?.waitForSaves()
+        }
+
+        private static func checkKeptSubtitles() async {
+            await openEpisode(0)
+            await expect("the delay and speed are kept") {
+                player.subtitles.timing.delay == 2 && player.subtitleFrameRate == 25
+            }
+            await openEpisode(1)
+            await expect("the download is used again") { player.currentFile?.file.match == .downloaded }
+            let online = await text(at: 5.5)
+            print("  at 5.5 s: \(online) \(online.contains("downloaded") ? "ok" : "FAILED")")
+            await expect("its own timing beats the season's") { player.subtitles.timing.isUnchanged }
+            player.stop()
         }
 
         private static func checkNextEpisode() async {

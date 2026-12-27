@@ -1,6 +1,7 @@
 import AetherEngine
 import Combine
 import CoreGraphics
+import CouchlightCore
 import Observation
 
 /// The subtitles to show right now. Kept apart from `PlayerModel` so a new line of text does not
@@ -8,9 +9,10 @@ import Observation
 @MainActor
 @Observable
 final class SubtitleModel {
-    /// The engine keeps a minute of lines on each side of the current one, so a longer delay would
-    /// run out of text.
+    /// The engine keeps a minute of a video's own lines on each side of the current one, so a longer
+    /// delay would run out of text. Files are read whole.
     static let maximumDelay = 60.0
+    static let maximumFileDelay = 600.0
     static let scales = 0.5...3.0
 
     private(set) var visibleCues: [SubtitleCue] = []
@@ -19,12 +21,12 @@ final class SubtitleModel {
     private(set) var displaySize = CGSize.zero
     private(set) var codedSize = CGSize.zero
 
-    /// Seconds to show subtitles later, or earlier when negative.
-    var delay = 0.0 {
+    var timing = SubtitleTiming() {
         didSet { refresh() }
     }
-    /// Text size, where 1 is normal.
-    var scale = 1.0
+    var style = SubtitleStyle.saved() {
+        didSet { style.save() }
+    }
 
     @ObservationIgnored private weak var engine: AetherEngine?
     @ObservationIgnored private var subscriptions: Set<AnyCancellable> = []
@@ -45,6 +47,12 @@ final class SubtitleModel {
             .store(in: &subscriptions)
     }
 
+    /// Lines of text close to a moment in the video, for picking the one that was just heard.
+    func lines(near time: Double, within seconds: Double = 90) -> [SubtitleCue] {
+        let wanted = timing.fileTime(at: time)
+        return (engine?.subtitleCues ?? []).filter { $0.text != nil && abs($0.startTime - wanted) < seconds }
+    }
+
     /// Needed when the delay changes while paused, because the clock is not moving.
     private func refresh() {
         guard let engine else { return }
@@ -52,7 +60,7 @@ final class SubtitleModel {
     }
 
     private func update(_ cues: [SubtitleCue], at sourceTime: Double) {
-        let time = sourceTime - delay
+        let time = timing.fileTime(at: sourceTime)
         // Cues are sorted by start time.
         let visible = cues.prefix { $0.startTime <= time }.filter { time < $0.endTime }
         if visible != visibleCues { visibleCues = visible }

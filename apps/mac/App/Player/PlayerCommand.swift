@@ -122,6 +122,12 @@ extension PlayerCommand {
     static let addSubtitles = Self(title: "Add Subtitle File…", shortcuts: []) { _ in
         PlayerWindow.chooseSubtitles()
     }
+    static let findSubtitles = Self(title: "Find Subtitles…", shortcuts: []) {
+        SubtitleSearch.shared.open($0)
+    }
+    static let syncSubtitles = Self(title: "Fix Subtitle Timing…", shortcuts: []) {
+        $0.showsSync.toggle()
+    }
     static let subtitleTracks = [
         Self(title: "Subtitles On or Off", shortcuts: [.init("s", .shift)]) { $0.toggleSubtitles() },
         Self(title: "Next Subtitle Track", shortcuts: [.init("s")]) { $0.cycleSubtitles(1) },
@@ -151,10 +157,10 @@ extension PlayerCommand {
     ]
     static let subtitleSizes = [
         Self(title: "Bigger Subtitles", shortcuts: [], needsVideo: false) {
-            $0.setSubtitleScale($0.subtitles.scale + 0.1)
+            $0.setSubtitleScale($0.subtitles.style.scale + 0.1)
         },
         Self(title: "Smaller Subtitles", shortcuts: [], needsVideo: false) {
-            $0.setSubtitleScale($0.subtitles.scale - 0.1)
+            $0.setSubtitleScale($0.subtitles.style.scale - 0.1)
         },
         Self(title: "Normal Subtitle Size", shortcuts: [], needsVideo: false) {
             $0.setSubtitleScale(1)
@@ -201,7 +207,7 @@ extension PlayerCommand {
                 + speeds + loops
         ),
         ("Audio", volumes + [mute, nextAudioTrack] + audioDelays),
-        ("Subtitles", [addSubtitles] + subtitleTracks + subtitleDelays + subtitleSync + subtitleSizes),
+        ("Subtitles", [addSubtitles, findSubtitles, syncSubtitles] + subtitleTracks + subtitleDelays + subtitleSync + subtitleSizes),
         ("Video", [fullScreen] + windowSizes + shapes + zooms + [snapshot]),
         ("Help", [shortcutList]),
     ]

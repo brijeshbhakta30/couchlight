@@ -118,13 +118,22 @@ struct SubtitleMenuItems: View {
                 isOn: .choice(track.id == player.subtitleTrackID) { player.selectSubtitles(track) })
         }
         CommandButton(.addSubtitles)
+        CommandButton(.findSubtitles)
         Divider()
         CommandButtons(PlayerCommand.subtitleTracks)
         Divider()
-        Text("Subtitles are \(PlayerModel.describe(delay: player.subtitles.delay))")
+        Text("Subtitles are \(PlayerModel.describe(delay: player.subtitles.timing.delay))")
+        CommandButton(.syncSubtitles)
         CommandButtons(PlayerCommand.subtitleDelays)
         Menu("Match a Line") { CommandButtons(PlayerCommand.subtitleSync) }
         Divider()
+        if let encoding = player.currentFile?.prepared.encoding {
+            Menu("Text Encoding") {
+                ForEach(SubtitleEncoding.allCases, id: \.self) { choice in
+                    Toggle(choice.title, isOn: .choice(choice == encoding) { player.setEncoding(choice) })
+                }
+            }
+        }
         CommandButtons(PlayerCommand.subtitleSizes)
     }
 }

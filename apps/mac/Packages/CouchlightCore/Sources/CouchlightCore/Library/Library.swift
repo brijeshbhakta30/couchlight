@@ -49,6 +49,9 @@ public actor Library {
         self.probe = probe
     }
 
+    /// Recognises a video by its contents. Reads the file, so call it off the main thread.
+    public static func fingerprint(of url: URL) throws -> String? { try FileContents.fingerprint(of: url) }
+
     /// Holds back all disk work, so a playing video has the drive to itself.
     public func setPaused(_ paused: Bool) { isPaused = paused }
 

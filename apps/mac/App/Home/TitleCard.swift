@@ -130,6 +130,7 @@ struct FileMenu: View {
             }
         }
         if let file = files.first {
+            Button("Find Subtitles…") { LibraryModel.shared.findSubtitles(for: file) }
             Button("Show in Finder") { LibraryModel.shared.showInFinder(file) }
         }
     }

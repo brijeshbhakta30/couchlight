@@ -29,6 +29,16 @@ public struct SubtitleFile: Equatable, Sendable {
     /// Sure enough to turn on without asking. Other files are only listed.
     public var isCertain = true
 
+    public init(
+        url: URL, match: Match, language: String? = nil, isForced: Bool = false, isHearingImpaired: Bool = false
+    ) {
+        self.url = url
+        self.match = match
+        self.language = language
+        self.isForced = isForced
+        self.isHearingImpaired = isHearingImpaired
+    }
+
     /// `.sub` is two formats. One is read through the `.idx` file beside it, see `SubtitleFinder`.
     public static let extensions: Set<String> = [
         "srt", "ass", "ssa", "vtt", "sup", "idx", "smi", "sami", "sub",
