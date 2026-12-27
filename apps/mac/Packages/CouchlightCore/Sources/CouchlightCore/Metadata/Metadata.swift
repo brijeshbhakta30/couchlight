@@ -7,6 +7,9 @@ public struct TitleKey: Hashable, Sendable {
     public let groupingKey: String
     public let year: Int?
 
+    init(kind: TitleKind, groupingKey: String, year: Int?) {
+        (self.kind, self.groupingKey, self.year) = (kind, groupingKey, year)
+    }
     public init(_ show: Show) { (kind, groupingKey, year) = (.show, show.groupingKey, show.year) }
     init(_ match: TitleMatch) {
         (kind, groupingKey, year) = (match.kind, match.groupingKey, match.year == 0 ? nil : match.year)

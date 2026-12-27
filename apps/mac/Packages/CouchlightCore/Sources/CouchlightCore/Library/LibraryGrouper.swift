@@ -21,7 +21,21 @@ public struct GroupedLibrary: Equatable, Sendable {
         public let id: ID
         public let title: String
         public let seasons: [Season]
+        /// The shows it was joined from, itself included.
+        public var parts: [Part]
         public var year: Int? { id.year }
+
+        init(id: ID, title: String, seasons: [Season], parts: [Part]? = nil) {
+            self.id = id
+            self.title = title
+            self.seasons = seasons
+            self.parts = parts ?? [Part(id: id, title: title)]
+        }
+    }
+
+    public struct Part: Equatable, Sendable {
+        public let id: ID
+        public let title: String
     }
 
     public struct Season: Equatable, Sendable {
@@ -82,12 +96,13 @@ extension GroupedLibrary {
 }
 
 extension GroupedLibrary.Show {
-    fileprivate func joined(with other: Self) -> Self {
+    /// Keeps this show's name.
+    func joined(with other: Self) -> Self {
         let seasons = Dictionary(grouping: seasons + other.seasons, by: \.number)
         return Self(
             id: id, title: title,
-            seasons: seasons.sorted { $0.key < $1.key }.map { number, parts in
-                let episodes = Dictionary(grouping: parts.flatMap(\.episodes), by: \.number)
+            seasons: seasons.sorted { $0.key < $1.key }.map { number, halves in
+                let episodes = Dictionary(grouping: halves.flatMap(\.episodes), by: \.number)
                 return GroupedLibrary.Season(
                     number: number,
                     episodes: episodes.sorted { $0.key < $1.key }.map { number, versions in
@@ -95,8 +110,8 @@ extension GroupedLibrary.Show {
                             number: number, title: versions.lazy.compactMap(\.title).first,
                             files: versions.flatMap(\.files))
                     },
-                    unnumbered: parts.flatMap(\.unnumbered))
-            })
+                    unnumbered: halves.flatMap(\.unnumbered))
+            }, parts: parts + other.parts)
     }
 }
 
@@ -149,7 +164,7 @@ public enum LibraryGrouper {
             }
     }
 
-    private static func suggestions(_ ids: [GroupedLibrary.ID]) -> [GroupedLibrary.MergeSuggestion] {
+    static func suggestions(_ ids: [GroupedLibrary.ID]) -> [GroupedLibrary.MergeSuggestion] {
         var suggestions: [GroupedLibrary.MergeSuggestion] = []
         let similar = Dictionary(grouping: ids) { $0.key.filter { $0 != " " } }
         for (_, ids) in similar.sorted(by: { $0.key < $1.key }) {

@@ -6,15 +6,20 @@ enum LibrarySync {
         let folders = try Dictionary(
             uniqueKeysWithValues: LibraryFolder.fetchAll(db).map { ($0.id, $0.name) })
         let files = try MediaFile.fetchAll(db)
+        let choices = try GroupingChoices(db)
+        let titles = try choices.titles(of: files, db)
         let groups = LibraryGrouper.group(
             files.compactMap { file in
                 guard let id = file.id else { return nil }
                 let path = (folders[file.folderID] ?? "") + "/" + file.path
-                return LibraryFile(id: String(id), name: NameParser.parse(path))
+                var name = NameParser.parse(path)
+                if let title = titles[id] { (name.title, name.year) = (title, nil) }
+                return LibraryFile(id: String(id), name: name)
             })
 
         try keepMatches(for: groups, db)
-        let grouped = groups.merging(try mergeableShows(db))
+        let mergeable = try mergeableShows(db).filter { !choices.isKeptApart($0.key) }
+        let grouped = choices.apply(to: groups.merging(mergeable))
 
         var movieOf: [Int64: Int64] = [:]
         var seasonOf: [Int64: Int64] = [:]
@@ -34,6 +39,7 @@ enum LibrarySync {
         var shows = Existing(try Show.fetchAll(db)) { .init(key: $0.groupingKey, year: $0.year) }
         let seasons = Dictionary(grouping: try Season.fetchAll(db), by: \.showID)
         let episodes = Dictionary(grouping: try Episode.fetchAll(db), by: \.seasonID)
+        var parts: Set<ShowPart> = []
         var usedSeasons: Set<Int64> = []
         var usedEpisodes: Set<Int64> = []
         for group in grouped.shows {
@@ -44,6 +50,12 @@ enum LibrarySync {
             (show.title, show.year) = (group.title, group.year)
             if show.id == nil || show != old { try show.save(db) }
             guard let showID = show.id else { continue }
+            if group.parts.count > 1 {
+                for part in group.parts {
+                    parts.insert(
+                        ShowPart(showID: showID, groupingKey: part.id.key, year: part.id.year ?? 0, title: part.title))
+                }
+            }
             for seasonGroup in group.seasons {
                 var season =
                     seasons[showID]?.first { $0.number == seasonGroup.number }
@@ -77,6 +89,11 @@ enum LibrarySync {
         let oldLinks = try Set(MediaFileEpisode.fetchAll(db))
         for link in oldLinks.subtracting(links) { try link.delete(db) }
         for link in links.subtracting(oldLinks) { try link.insert(db) }
+
+        if try Set(ShowPart.fetchAll(db)) != parts {
+            try ShowPart.deleteAll(db)
+            for part in parts { try part.insert(db) }
+        }
 
         // Whatever no file belongs to any more. Watch history is stored elsewhere.
         try Episode.deleteAll(db, keys: episodes.values.joined().compactMap(\.id).filter { !usedEpisodes.contains($0) })
