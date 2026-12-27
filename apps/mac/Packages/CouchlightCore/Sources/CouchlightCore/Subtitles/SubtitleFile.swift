@@ -4,6 +4,8 @@ import Foundation
 public struct SubtitleFile: Equatable, Sendable {
     /// How the file was matched, best first.
     public enum Match: Int, Comparable, Sendable {
+        /// Downloaded for exactly this video.
+        case downloaded
         /// Same name as the video.
         case sameName
         /// Same name as the video, then a language or a tag such as "forced".
@@ -27,8 +29,10 @@ public struct SubtitleFile: Equatable, Sendable {
     /// Sure enough to turn on without asking. Other files are only listed.
     public var isCertain = true
 
-    /// The formats the player can read. `.sub` files are read through their `.idx`.
-    public static let extensions: Set<String> = ["srt", "ass", "ssa", "vtt", "sup", "idx"]
+    /// `.sub` is two formats. One is read through the `.idx` file beside it, see `SubtitleFinder`.
+    public static let extensions: Set<String> = [
+        "srt", "ass", "ssa", "vtt", "sup", "idx", "smi", "sami", "sub",
+    ]
 
     public static func isSubtitle(_ url: URL) -> Bool {
         extensions.contains(url.pathExtension.lowercased())
@@ -59,7 +63,11 @@ public enum SubtitleFinder {
     static func match(_ files: [URL], to video: URL, isOnlyVideo: Bool) -> [SubtitleFile] {
         let name = stem(video)
         let folder = video.deletingLastPathComponent().standardizedFileURL.path
-        let subtitles = files.filter(SubtitleFile.isSubtitle)
+        let indexes = Set(files.filter { $0.pathExtension.lowercased() == "idx" }.map(withoutExtension))
+        let subtitles = files.filter { file in
+            guard SubtitleFile.isSubtitle(file) else { return false }
+            return file.pathExtension.lowercased() != "sub" || !indexes.contains(withoutExtension(file))
+        }
         let found = subtitles.compactMap { url -> SubtitleFile? in
             let own = stem(url)
             let parent = url.deletingLastPathComponent()
@@ -103,6 +111,7 @@ public enum SubtitleFinder {
     /// - Parameter languages: two-letter codes, most wanted first.
     public static func best(of files: [SubtitleFile], languages: [String]) -> SubtitleFile? {
         let candidates = files.filter { $0.isCertain && !$0.isForced }
+        if let file = candidates.first(where: { $0.match == .downloaded }) { return file }
         for language in languages {
             let matches = candidates.filter { $0.language == language }
             if let file = matches.first(where: { !$0.isHearingImpaired }) ?? matches.first {
@@ -117,6 +126,17 @@ public enum SubtitleFinder {
     private static func contents(of folder: URL) -> [URL] {
         (try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+    }
+
+    private static func withoutExtension(_ url: URL) -> String {
+        url.deletingPathExtension().standardizedFileURL.path.lowercased()
+    }
+
+    /// The file to open for one the user picked: a picture subtitle is opened through its `.idx`.
+    public static func fileToOpen(for url: URL) -> URL {
+        guard url.pathExtension.lowercased() == "sub" else { return url }
+        let index = url.deletingPathExtension().appendingPathExtension("idx")
+        return FileManager.default.fileExists(atPath: index.path) ? index : url
     }
 
     private static func stem(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent }
@@ -134,7 +154,7 @@ public enum SubtitleFinder {
 }
 
 /// The language and flags written in a subtitle's filename.
-private struct Tags {
+struct Tags {
     var language: String?
     var isForced = false
     var isHearingImpaired = false

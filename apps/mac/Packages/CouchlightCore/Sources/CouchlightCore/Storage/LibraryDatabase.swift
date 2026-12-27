@@ -132,6 +132,24 @@ public struct LibraryDatabase: Sendable {
                 t.primaryKey(["tmdbID", "season", "number"])
             }
         }
+        migrator.registerMigration("5 subtitles") { db in
+            try db.create(table: "subtitleAdjustment") { t in
+                t.column("fingerprint", .text).notNull()
+                t.column("subtitleKey", .text).notNull()
+                t.column("delay", .double).notNull()
+                t.column("speed", .double).notNull()
+                t.column("encoding", .text)
+                t.primaryKey(["fingerprint", "subtitleKey"])
+            }
+            try db.create(table: "seasonSubtitleTiming") { t in
+                t.column("groupingKey", .text).notNull()
+                t.column("season", .integer).notNull()
+                t.column("isEmbedded", .boolean).notNull()
+                t.column("delay", .double).notNull()
+                t.column("speed", .double).notNull()
+                t.primaryKey(["groupingKey", "season", "isEmbedded"])
+            }
+        }
         return migrator
     }
 }

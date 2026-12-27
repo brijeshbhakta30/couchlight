@@ -26,9 +26,11 @@ public final class WatchHistory: Sendable {
         public let resumePosition: Double?
         /// `nil` if the video is not an episode in the library.
         public var preference: ShowPreference?
+        /// `nil` if the video is not an episode in the library.
+        public var season: Int?
     }
 
-    private let writer: any DatabaseWriter
+    let writer: any DatabaseWriter
     private let queue = DispatchQueue(label: "watch-history", qos: .userInitiated)
 
     public init(database: LibraryDatabase) { writer = database.writer }
@@ -61,7 +63,16 @@ public final class WatchHistory: Sendable {
             return Session(
                 fingerprint: fingerprint,
                 resumePosition: WatchState.combined(records.map(\.state))?.resumePosition,
-                preference: try file?.id.flatMap { try Self.preference(forFile: $0, db) })
+                preference: try file?.id.flatMap { try Self.preference(forFile: $0, db) },
+                season: try file?.id.flatMap {
+                    try Int.fetchOne(
+                        db,
+                        sql: """
+                            SELECT number FROM season WHERE id = (SELECT seasonID FROM mediaFile WHERE id = :id)
+                                OR id IN (SELECT episode.seasonID FROM episode JOIN mediaFileEpisode
+                                    ON episodeID = episode.id WHERE fileID = :id)
+                            """, arguments: ["id": $0])
+                })
         }
     }
 
@@ -134,7 +145,7 @@ public final class WatchHistory: Sendable {
     /// Blocks until everything is saved. For when the app is about to quit.
     public func waitForSaves() { queue.sync {} }
 
-    private func perform(_ change: @escaping @Sendable (Database) throws -> Void) {
+    func perform(_ change: @escaping @Sendable (Database) throws -> Void) {
         // A save can only fail if the disk is full or gone, and the next one is seconds away.
         queue.async { [writer] in try? writer.write(change) }
     }

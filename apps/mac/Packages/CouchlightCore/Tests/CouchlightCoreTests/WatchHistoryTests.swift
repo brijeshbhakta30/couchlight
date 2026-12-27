@@ -171,3 +171,33 @@ private let episodes = [
     try FileManager.default.moveItem(at: url, to: renamed)
     #expect(try f.history.session(for: renamed)?.resumePosition == 97)
 }
+
+@Test func remembersSubtitleTiming() throws {
+    let fixture = try Fixture([
+        "Lanterns/Lanterns.S01E01.mkv", "Lanterns/Lanterns.S01E02.mkv", "Lanterns/Lanterns.S02E01.mkv",
+    ])
+    func session(_ name: String, season: Int) -> WatchHistory.Session {
+        WatchHistory.Session(
+            fingerprint: name, resumePosition: nil, preference: ShowPreference(groupingKey: "lanterns"),
+            season: season)
+    }
+    let first = session("one", season: 1), second = session("two", season: 1), other = session("three", season: 2)
+    let history = fixture.history
+    var own = history.adjustment(for: first, subtitleKey: "a", isEmbedded: false)
+    #expect(own.timing.isUnchanged)
+    own.timing = SubtitleTiming(delay: 1.5, speed: 1.1)
+    own.encoding = .greek
+    history.save(own)
+    #expect(history.adjustment(for: first, subtitleKey: "a", isEmbedded: false) == own)
+    #expect(history.adjustment(for: first, subtitleKey: "b", isEmbedded: false).timing.isUnchanged)
+
+    history.useForSeason(own.timing, of: first, isEmbedded: false)
+    var shared = history.adjustment(for: second, subtitleKey: "z", isEmbedded: false)
+    #expect(shared.timing == own.timing && shared.encoding == nil)
+    #expect(history.adjustment(for: second, subtitleKey: "z", isEmbedded: true).timing.isUnchanged)
+    #expect(history.adjustment(for: other, subtitleKey: "z", isEmbedded: false).timing.isUnchanged)
+    // Going back to zero for one episode is a choice too.
+    shared.timing = SubtitleTiming()
+    history.save(shared)
+    #expect(history.adjustment(for: second, subtitleKey: "z", isEmbedded: false).timing.isUnchanged)
+}

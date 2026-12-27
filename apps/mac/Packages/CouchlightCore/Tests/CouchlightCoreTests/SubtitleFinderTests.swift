@@ -96,3 +96,10 @@ func rejectsNonLanguages(text: String) {
         [URL(filePath: "/shows/It.S01E03.HDTV.srt")], to: video, isOnlyVideo: false)
     #expect(files.first?.language == nil)
 }
+
+@Test func opensPictureSubtitlesThroughTheirIndex() {
+    let video = URL(filePath: "/v/Film.mkv")
+    let files = ["/v/Film.sub", "/v/Film.idx", "/v/Film.en.sub"].map { URL(filePath: $0) }
+    let found = SubtitleFinder.match(files, to: video, isOnlyVideo: false)
+    #expect(found.map(\.url.lastPathComponent) == ["Film.idx", "Film.en.sub"])
+}
