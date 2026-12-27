@@ -6,6 +6,8 @@ options:
   deploymentTarget:
     macOS: "14.4"
   createIntermediateGroups: true
+  # The project is generated, so the exact package versions are kept beside this file.
+  postGenCommand: mkdir -p Couchlight.xcodeproj/project.xcworkspace/xcshareddata/swiftpm && cp Package.resolved Couchlight.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 
 settings:
   base:
