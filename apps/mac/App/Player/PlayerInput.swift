@@ -1,6 +1,6 @@
 import AppKit
 
-/// Handles keys and scrolling for the player window. Listening to the window's events, rather than
+/// Handles keys and scrolling for the main window. Listening to the window's events, rather than
 /// using SwiftUI's `onKeyPress`, makes the shortcuts work whichever control was used last.
 @MainActor
 enum PlayerInput {
@@ -24,12 +24,37 @@ enum PlayerInput {
         return window.attachedSheet == nil && !(window.firstResponder is NSText)
     }
 
+    private enum Key {
+        static let escape: UInt16 = 53
+        static let enter: UInt16 = 76
+        static let `return`: UInt16 = 36
+        static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
+    }
+
+    /// Space and Tab are left alone, for people who use macOS's own keyboard navigation.
+    private static func pressInLibrary(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard modifiers.isEmpty else { return false }
+        let navigator = LibraryNavigator.shared
+        switch event.keyCode {
+        case Key.left: navigator.move(.left)
+        case Key.right: navigator.move(.right)
+        case Key.up: navigator.move(.up)
+        case Key.down: navigator.move(.down)
+        case Key.return, Key.enter: if !event.isARepeat { navigator.activateSelection() }
+        // At home, macOS handles it, which leaves full screen.
+        case Key.escape: return navigator.goBack()
+        default: return false
+        }
+        return true
+    }
+
     private static func press(_ event: NSEvent) -> Bool {
         guard isForPlayer(event) else { return false }
         let player = PlayerModel.shared
-        let escape: UInt16 = 53
-        if event.keyCode == escape, PlayerWindow.isFullScreen {
-            PlayerWindow.toggleFullScreen()
+        guard player.hasVideo else { return pressInLibrary(event) }
+        if event.keyCode == Key.escape {
+            if PlayerWindow.isFullScreen { PlayerWindow.toggleFullScreen() } else { player.stop() }
             return true
         }
         guard let command = PlayerCommand.matching(event), player.hasVideo || !command.needsVideo
@@ -40,7 +65,7 @@ enum PlayerInput {
 
     /// As in VLC: up and down for volume, sideways to seek, and Command for the subtitle size.
     private static func scroll(_ event: NSEvent) -> Bool {
-        guard isForPlayer(event) else { return false }
+        guard isForPlayer(event), PlayerModel.shared.hasVideo else { return false }
         // The glide after the fingers lift would keep changing the volume.
         guard event.momentumPhase.isEmpty else { return true }
         let player = PlayerModel.shared

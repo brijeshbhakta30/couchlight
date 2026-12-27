@@ -181,6 +181,22 @@ final class LibraryModel {
 
     // MARK: - Playing
 
+    /// Plays the first of several versions, which is the best one that is available.
+    func playBest(of files: [MediaFile]) {
+        if let file = files.first { play(file) }
+    }
+
+    func showInFinder(_ file: MediaFile) {
+        guard let library, let id = file.id else { return }
+        Task {
+            if let url = try? await library.url(ofFile: id) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } else {
+                message = "“\(file.name)” is not available. Connect its drive and try again."
+            }
+        }
+    }
+
     func play(_ file: MediaFile) {
         guard let library, let id = file.id else { return }
         Task {

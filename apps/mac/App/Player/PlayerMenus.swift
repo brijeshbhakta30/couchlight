@@ -13,7 +13,15 @@ struct PlayerMenus: Commands {
             Divider()
             Button("Add Library Folder…") { LibraryModel.shared.chooseFolder() }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Library Folders…") { LibraryNavigator.shared.showsFolders = true }
             Button("Rescan Library") { LibraryModel.shared.rescan() }
+        }
+        CommandGroup(before: .toolbar) {
+            Button("Show Library") {
+                player.stop()
+                LibraryNavigator.shared.goHome()
+            }
+            .keyboardShortcut("l")
         }
         CommandMenu("Playback") {
             CommandButton(.playPause)
@@ -61,7 +69,10 @@ struct CommandButton: View {
     init(_ command: PlayerCommand) { self.command = command }
 
     var body: some View {
-        let shortcut = command.shortcuts.first
+        // Plain keys belong to the player. In the library, arrows move the selection.
+        let shortcut = command.shortcuts.first {
+            PlayerModel.shared.hasVideo || !$0.modifiers.intersection([.command, .control]).isEmpty
+        }
         Button(command.title) { command.run(.shared) }
             .keyboardShortcut(
                 shortcut.map { KeyboardShortcut(KeyEquivalent($0.key), modifiers: $0.modifiers) }

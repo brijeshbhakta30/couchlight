@@ -11,7 +11,6 @@ struct PlayerView: View {
     @State private var hideTimer: Task<Void, Never>?
     @State private var typedTime = ""
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -27,12 +26,10 @@ struct PlayerView: View {
                     .animation(reducesMotion ? nil : .easeOut(duration: 0.2), value: showsControls)
             }
         }
+        .overlay(alignment: .topLeading) { backButton }
         .overlay { message }
         .overlay(alignment: .topTrailing) { notice }
-        .frame(minWidth: 760, minHeight: 420)
         .background(.black)
-        .onAppear { PlayerWindow.openWindow = { openWindow(id: PlayerWindow.identifier) } }
-        .navigationTitle(player.fileName ?? AppInfo.displayName)
         .onContinuousHover { phase in
             switch phase {
             case .active: pointerMoved()
@@ -47,11 +44,6 @@ struct PlayerView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in
             isMenuOpen = false
             pointerMoved()
-        }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first else { return false }
-            player.open(url)
-            return true
         }
         .alert("Jump to Time", isPresented: isShowing(.jumpToTime)) {
             TextField("1:02:03", text: $typedTime)
@@ -91,16 +83,28 @@ struct PlayerView: View {
             set: { if !$0, player.dialog == dialog { player.dialog = nil } })
     }
 
+    private var backButton: some View {
+        Button { player.stop() } label: {
+            Label("Library", systemImage: "chevron.left")
+                .font(.title3.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.6), in: .rect(cornerRadius: 8))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .help("Back to the library")
+        .padding(20)
+        .onHover { isOverControls = $0 }
+        .opacity(showsControls ? 1 : 0)
+        .allowsHitTesting(showsControls)
+        .animation(reducesMotion ? nil : .easeOut(duration: 0.2), value: showsControls)
+    }
+
     @ViewBuilder private var message: some View {
         if let error = player.errorMessage {
             Text(error).padding().background(.regularMaterial, in: .rect(cornerRadius: 8))
-        } else if !player.hasVideo {
-            VStack(spacing: 12) {
-                Button("Open a video") { PlayerWindow.chooseVideo() }.controlSize(.large)
-                Text("Or drop one here").foregroundStyle(.secondary)
-                Button("Library") { openWindow(id: LibraryView.windowID) }
-            }
-            .environment(\.colorScheme, .dark)
         } else if player.state == .loading {
             ProgressView().environment(\.colorScheme, .dark)
         }
@@ -176,6 +180,11 @@ private struct ShortcutList: View {
                     row("Seek", "Scroll sideways")
                     row("Subtitle size", "⌘ and scroll")
                     row("Full screen", "Double-click")
+                }
+                Section("Library") {
+                    row("Move around", "← → ↑ ↓")
+                    row("Open or play", "Return")
+                    row("Leave full screen, the video or a show", "Esc")
                 }
             }
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).padding()
