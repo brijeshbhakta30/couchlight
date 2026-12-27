@@ -20,8 +20,6 @@ Not supported: copy-protected videos, encrypted discs, and the fonts and positio
 
 ## Install
 
-There is no release yet. When there is one:
-
 1. Download the `.dmg` from [Releases](https://github.com/brijeshbhakta30/couchlight/releases), open it, and drag **Couchlight** to **Applications**.
 2. Open it. macOS blocks it the first time, because the app is not notarised by Apple.
 3. Go to **System Settings > Privacy & Security**, scroll down, and choose **Open Anyway**.
@@ -78,7 +76,6 @@ Releases are signed with a certificate named **Couchlight**. In GitHub it is kep
 1. Push a version tag from `main`, such as `git tag v0.1.0 && git push origin v0.1.0`.
 2. GitHub tests, builds, signs and launches the app, then makes a **draft** release.
 3. Download the draft's DMG, try it, and publish the release.
-4. After the first release, change "Coming soon" to the download link in the website. The line to use is in a comment there.
 
 To try the build on your own Mac without a certificate:
 
