@@ -64,6 +64,42 @@ public struct GroupedLibrary: Equatable, Sendable {
     public let suggestions: [MergeSuggestion]
 }
 
+extension GroupedLibrary {
+    /// Joins the shows that have the same number. The first keeps its name and place.
+    func merging(_ numbers: [ID: Int]) -> GroupedLibrary {
+        var merged: [Show] = []
+        var places: [Int: Int] = [:]
+        for show in shows {
+            if let number = numbers[show.id], let place = places[number] {
+                merged[place] = merged[place].joined(with: show)
+            } else {
+                if let number = numbers[show.id] { places[number] = merged.count }
+                merged.append(show)
+            }
+        }
+        return GroupedLibrary(shows: merged, movies: movies, suggestions: suggestions)
+    }
+}
+
+extension GroupedLibrary.Show {
+    fileprivate func joined(with other: Self) -> Self {
+        let seasons = Dictionary(grouping: seasons + other.seasons, by: \.number)
+        return Self(
+            id: id, title: title,
+            seasons: seasons.sorted { $0.key < $1.key }.map { number, parts in
+                let episodes = Dictionary(grouping: parts.flatMap(\.episodes), by: \.number)
+                return GroupedLibrary.Season(
+                    number: number,
+                    episodes: episodes.sorted { $0.key < $1.key }.map { number, versions in
+                        GroupedLibrary.Episode(
+                            number: number, title: versions.lazy.compactMap(\.title).first,
+                            files: versions.flatMap(\.files))
+                    },
+                    unnumbered: parts.flatMap(\.unnumbered))
+            })
+    }
+}
+
 public enum LibraryGrouper {
     public static func group(_ files: [LibraryFile]) -> GroupedLibrary {
         let shows = split(files.filter { !$0.name.isMovie })

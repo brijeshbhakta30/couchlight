@@ -6,12 +6,15 @@ enum LibrarySync {
         let folders = try Dictionary(
             uniqueKeysWithValues: LibraryFolder.fetchAll(db).map { ($0.id, $0.name) })
         let files = try MediaFile.fetchAll(db)
-        let grouped = LibraryGrouper.group(
+        let groups = LibraryGrouper.group(
             files.compactMap { file in
                 guard let id = file.id else { return nil }
                 let path = (folders[file.folderID] ?? "") + "/" + file.path
                 return LibraryFile(id: String(id), name: NameParser.parse(path))
             })
+
+        try keepMatches(for: groups, db)
+        let grouped = groups.merging(try mergeableShows(db))
 
         var movieOf: [Int64: Int64] = [:]
         var seasonOf: [Int64: Int64] = [:]
@@ -82,6 +85,34 @@ enum LibrarySync {
         try Movie.deleteAll(db, keys: movies.unused.compactMap(\.id))
     }
 
+    /// A new file can reveal a title's year, and a removed one can hide it. What was matched, or
+    /// chosen by hand, moves along with the title.
+    private static func keepMatches(for groups: GroupedLibrary, _ db: Database) throws {
+        let matches = try TitleMatch.fetchAll(db)
+        for (kind, ids) in [(TitleKind.show, groups.shows.map(\.id)), (.movie, groups.movies.map(\.id))] {
+            let current = Set(ids)
+            let matches = matches.filter { $0.kind == kind }
+            let known = Set(matches.map(\.groupID))
+            let unclaimed = Dictionary(
+                grouping: matches.filter { !current.contains($0.groupID) }, by: \.groupingKey)
+            for id in ids where !known.contains(id) {
+                let candidates = (unclaimed[id.key] ?? []).filter { id.year == nil || $0.year == 0 }
+                guard candidates.count == 1, var match = candidates.first else { continue }
+                try match.delete(db)
+                match.year = id.year ?? 0
+                try match.insert(db, onConflict: .ignore)
+            }
+        }
+    }
+
+    /// Shows that are certainly the same one on TMDB, such as "tv series" and "TvSeries".
+    private static func mergeableShows(_ db: Database) throws -> [GroupedLibrary.ID: Int] {
+        let matches = try TitleMatch.filter(Column("kind") == TitleKind.show.rawValue && Column("isConfident"))
+            .fetchAll(db)
+        return Dictionary(
+            uniqueKeysWithValues: matches.compactMap { match in match.tmdbID.map { (match.groupID, $0) } })
+    }
+
     /// Rows not yet claimed by a group.
     private struct Existing<Row> {
         private var rows: [GroupedLibrary.ID: Row]
@@ -96,4 +127,8 @@ enum LibrarySync {
             rows.removeValue(forKey: id) ?? rows.removeValue(forKey: .init(key: id.key, year: nil))
         }
     }
+}
+
+extension TitleMatch {
+    fileprivate var groupID: GroupedLibrary.ID { .init(key: groupingKey, year: year == 0 ? nil : year) }
 }
