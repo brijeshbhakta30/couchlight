@@ -57,6 +57,8 @@ public struct LibraryOutline: Equatable, Sendable {
     public var folders: [LibraryFolder] = []
     public var shows: [Show] = []
     public var movies: [Movie] = []
+    /// Whether any title has a poster, which changes how they are all captioned.
+    public private(set) var hasPosters = false
     public var fileCount = 0
     /// Files whose length and quality have not been read yet.
     public var unreadCount = 0
@@ -171,6 +173,7 @@ public struct LibraryOutline: Equatable, Sendable {
             uniqueKeysWithValues: try TitleMatch.fetchAll(db).map { match in
                 (TitleKey(match), match)
             })
+        hasPosters = matches.values.contains { $0.posterPath != nil }
         let seasonInfo = Dictionary(grouping: try SeasonInfo.fetchAll(db), by: \.tmdbID)
         let episodeInfo = Dictionary(grouping: try EpisodeInfo.fetchAll(db)) { [$0.tmdbID, $0.season] }
 

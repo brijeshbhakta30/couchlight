@@ -4,6 +4,7 @@ import SwiftUI
 /// Rows of everything in the library.
 struct HomeView: View {
     @State private var library = LibraryModel.shared
+    @State private var artwork = ArtworkModel.shared
     @State private var navigator = LibraryNavigator.shared
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -42,10 +43,13 @@ struct HomeView: View {
         HStack(spacing: 12) {
             Text("Library").font(.largeTitle.bold())
             Spacer()
-            if library.isScanning || library.outline.unreadCount > 0 {
+            if library.isScanning || library.outline.unreadCount > 0 || artwork.isUpdating {
                 ProgressView().controlSize(.small)
                 Text(library.outline.fileCount == 0 ? "Looking for videos…" : "Updating…")
                     .foregroundStyle(theme.mutedText)
+            }
+            if artwork.keyState == .missing || artwork.keyState == .rejected {
+                SettingsLink { Text("Add Artwork…") }.help("Get posters and descriptions from TMDB")
             }
             Button("Open File…") { PlayerWindow.chooseVideo() }
             Button("Folders") { navigator.showsFolders = true }

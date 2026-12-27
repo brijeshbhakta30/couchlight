@@ -23,7 +23,7 @@ struct RootView: View {
         .environment(\.theme, theme)
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .tint(theme.accent)
-        .navigationTitle(player.fileName ?? navigator.show?.show.title ?? AppInfo.displayName)
+        .navigationTitle(player.fileName ?? navigator.show?.name ?? AppInfo.displayName)
         .toolbarBackground(player.hasVideo ? .black : theme.background, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
         .onAppear { PlayerWindow.openWindow = { openWindow(id: PlayerWindow.identifier) } }
@@ -33,7 +33,8 @@ struct RootView: View {
             return true
         }
         .sheet(isPresented: $navigator.showsFolders) { FoldersView().environment(\.theme, theme) }
-        .modifier(LibraryAlert(isActive: !navigator.showsFolders))
+        .sheet(item: $navigator.matching) { MatchView(title: $0).environment(\.theme, theme) }
+        .modifier(LibraryAlert(isActive: !navigator.showsFolders && navigator.matching == nil))
         .onChange(of: library.outline) { navigator.checkShow() }
     }
 }
