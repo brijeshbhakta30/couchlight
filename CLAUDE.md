@@ -1,0 +1,42 @@
+# Couchlight
+
+A Mac app that turns folders of local video files into a library of shows and movies, and plays them.
+`PLAN.md` is the full specification. Read the sections for the current milestone before starting it.
+
+## Hard rules
+
+1. **Never modify, rename, move or delete the user's video files.** Library folders are read-only to this app, with one exception: saving a subtitle file next to a video, only when the user turns that on, and never overwriting an existing file.
+2. TMDB receives only titles, years, and season and episode numbers. OpenSubtitles receives those plus the filename, file hash and language, and only when a subtitle search runs. Never send folder paths. No analytics.
+3. A manual correction by the user always beats automatic matching, and survives rescans.
+4. A disconnected drive must never wipe watch history. Mark its files unavailable and keep the records.
+5. Never commit API keys, passwords or certificates, and never build API keys into a release. Each person enters their own in the app, kept in the Keychain.
+6. Never download and run code without asking first, and only as section 10 of the plan allows.
+7. Scanning, network and thumbnail work stays off the main thread.
+
+## Build and run
+
+Needs full Xcode, `brew install xcodegen`, and Node.js for the commit message checks (`npm install` once in the repository root).
+
+```sh
+# Test the core
+swift test --package-path apps/mac/Packages/CouchlightCore
+
+# Build and launch the app
+cd apps/mac
+xcodegen generate
+xcodebuild -project Couchlight.xcodeproj -scheme Couchlight \
+  -destination "platform=macOS,arch=arm64" -derivedDataPath build build
+open build/Build/Products/Debug/Couchlight.app
+```
+
+`Couchlight.xcodeproj` and `App/Info.plist` are generated. Change `apps/mac/project.yml` instead, and run `xcodegen generate` again after adding or removing files in `App/`.
+
+## Conventions
+
+- The display name and app ID live only in `apps/mac/project.yml`. Code reads the name through `AppInfo`.
+- `CouchlightCore` must not import SwiftUI or AppKit.
+- Work on one milestone at a time (section 12). At the end, run the tests, report what works and what does not, give steps to check by hand, then stop for approval.
+- Do not add dependencies beyond section 3 without asking. Pin exact versions, and check the current README before using an API.
+- If the plan is wrong or impossible somewhere, say so and propose a change. Do not quietly work around it.
+- Never commit video files. Tests use empty files, or a few seconds of test pattern made with FFmpeg.
+- Commit after each working step, using Conventional Commits (`feat:`, `fix:`, `perf:`). Release notes are built from these.
