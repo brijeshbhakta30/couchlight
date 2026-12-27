@@ -4,12 +4,94 @@ import SwiftUI
 struct SettingsView: View {
     var body: some View {
         TabView {
+            PlaybackSettings().tabItem { Label("Playback", systemImage: "play.rectangle") }
+            ThemeSettings().tabItem { Label("Appearance", systemImage: "paintpalette") }
             ArtworkSettings().tabItem { Label("Artwork", systemImage: "photo") }
             SubtitleSettings().tabItem { Label("Subtitles", systemImage: "captions.bubble") }
             SubtitleSearchSettings().tabItem { Label("Subtitle Search", systemImage: "magnifyingglass") }
             AboutView().tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 560, height: 420)
+        .frame(width: 600, height: 440)
+        .tint(ThemeModel.shared.current.accent)
+        .preferredColorScheme(ThemeModel.shared.current.isDark ? .dark : .light)
+    }
+}
+
+private struct PlaybackSettings: View {
+    @AppStorage(PlayerModel.playsNextKey) private var playsNext = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Play the next episode by itself", isOn: $playsNext)
+            Text("After a ten second countdown, which you can cancel. Off, press N or the next button.")
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ThemeSettings: View {
+    @Bindable private var themes = ThemeModel.shared
+
+    var body: some View {
+        let shown = themes.followsSystem ? Theme.all.filter(\.isDark) : Theme.all
+        let chosen = themes.followsSystem ? themes.dark : themes.chosen
+        VStack(alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: Array(repeating: GridItem(spacing: 14), count: 3), spacing: 14) {
+                ForEach(shown, id: \.name) { theme in
+                    Button { themes.chosen = theme } label: {
+                        ThemePreview(theme: theme, isChosen: theme == chosen)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(theme.name)
+                    .accessibilityAddTraits(theme == chosen ? .isSelected : [])
+                }
+            }
+            Toggle("Follow macOS", isOn: $themes.followsSystem)
+            Text("Uses Paper while macOS is light, and the theme chosen here while it is dark.")
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The library in miniature, in a theme's own colours.
+private struct ThemePreview: View {
+    let theme: Theme
+    let isChosen: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(0..<4, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 4).fill(theme.surface)
+                        .overlay(alignment: .bottom) {
+                            Capsule().fill(index == 1 ? theme.accent : theme.mutedText).frame(height: 3).padding(5)
+                        }
+                        .aspectRatio(2 / 3, contentMode: .fit)
+                }
+            }
+            HStack {
+                Text(theme.name).font(.callout.weight(.semibold)).foregroundStyle(theme.text)
+                Spacer()
+                if isChosen {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.accent)
+                } else {
+                    Capsule().fill(theme.accent).frame(width: 22, height: 10)
+                }
+            }
+        }
+        .padding(10)
+        .background(theme.background, in: .rect(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(isChosen ? theme.accent : theme.mutedText.opacity(0.4), lineWidth: isChosen ? 3 : 1)
+        }
+        .contentShape(.rect)
     }
 }
 
@@ -116,11 +198,14 @@ private struct SubtitleSearchSettings: View {
 }
 
 private struct AboutView: View {
+    @State private var showsLicences = false
+
     var body: some View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         VStack(spacing: 12) {
             Text(AppInfo.displayName).font(.largeTitle.bold())
             if let version { Text("Version \(version)").foregroundStyle(.secondary) }
+            Button("Open Source Licences") { showsLicences = true }
             Spacer()
             // TMDB's terms ask for its logo and this sentence.
             Image("TMDB").resizable().scaledToFit().frame(height: 16).accessibilityLabel("TMDB")
@@ -129,5 +214,6 @@ private struct AboutView: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity)
+        .sheet(isPresented: $showsLicences) { LicencesView() }
     }
 }

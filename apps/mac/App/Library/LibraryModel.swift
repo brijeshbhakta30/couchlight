@@ -163,6 +163,45 @@ final class LibraryModel {
         }
     }
 
+    // MARK: - Fixing what belongs together
+
+    func merge(_ show: LibraryOutline.Show, into other: LibraryOutline.Show) {
+        regroup { try await $0.merge(TitleKey(show.show), into: TitleKey(other.show)) }
+    }
+
+    func separate(_ part: ShowPart) { regroup { try await $0.separate(part.key) } }
+
+    func undoSplit(_ show: LibraryOutline.Show) {
+        regroup { try await $0.undoSplit(files: show.movedFiles.compactMap(\.id)) }
+    }
+
+    /// - Returns: what went wrong, or `nil`.
+    func split(_ files: [MediaFile], from show: LibraryOutline.Show, to title: String) async -> String? {
+        guard let library else { return nil }
+        do {
+            try await library.split(files: files.compactMap(\.id), from: TitleKey(show.show), to: title)
+            ArtworkModel.shared.update()
+            return nil
+        } catch Library.GroupingError.sameName {
+            return "Type a name that is different from the show’s own."
+        } catch Library.GroupingError.unreadable {
+            return "Some of these files could not be read. Connect their drive and try again."
+        } catch {
+            return "The show could not be split."
+        }
+    }
+
+    private func regroup(_ change: @escaping @Sendable (Library) async throws -> Void) {
+        guard let library else { return }
+        Task {
+            do { try await change(library) } catch {
+                message = "The change could not be saved."
+                Self.log.error("Regrouping failed: \(error, privacy: .private)")
+            }
+            ArtworkModel.shared.update()
+        }
+    }
+
     // MARK: - Scanning
 
     /// Looks for changes in some folders, or in all of them. Requests made during a scan wait for it.

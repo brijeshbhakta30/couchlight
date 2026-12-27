@@ -17,6 +17,9 @@ struct PlayerMenus: Commands {
             Button("Rescan Library") { LibraryModel.shared.rescan() }
         }
         CommandGroup(before: .toolbar) {
+            Button("Search Library") { LibraryNavigator.shared.search() }
+                .keyboardShortcut("f", modifiers: [.command, .option])
+                .disabled(player.hasVideo)
             Button("Show Library") {
                 player.stop()
                 LibraryNavigator.shared.goHome()

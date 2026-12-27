@@ -20,6 +20,8 @@
     ///   saves pictures if `--screens` gives a folder.
     /// - `--subtitles=set` finds, times and downloads subtitles, with `--opensubtitles=http://…/` as a
     ///   stand-in. `--subtitles=kept` then checks that it was all kept.
+    /// - `--finishing=folder` searches, merges, splits, and saves pictures of every theme and of
+    ///   Settings. The user's own theme is put back.
     /// - `--list` prints every file with its badges.
     @MainActor
     enum LibraryCheck {
@@ -85,6 +87,7 @@
             print(summary)
             if CommandLine.arguments.contains("--list") { list() }
             if let folder = value(of: "--screens") { await checkScreens(savingTo: URL(filePath: folder)) }
+            if let folder = value(of: "--finishing") { await checkFinishing(savingTo: URL(filePath: folder)) }
             if let folder = value(of: "--artwork") { await checkArtwork(savingTo: URL(filePath: folder)) }
             if let seconds = value(of: "--watch").flatMap(Double.init) {
                 let end = ContinuousClock.now + .seconds(seconds)
@@ -281,6 +284,73 @@
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
+
+        // MARK: - Finishing
+
+        private static func checkFinishing(savingTo folder: URL) async {
+            PlaybackCheck.press("q")
+            await expect("typing starts a search") { navigator.isSearching && navigator.searchText == "q" }
+            try? await Task.sleep(for: .milliseconds(300))
+            PlaybackCheck.press("u")
+            await expect("and the next letter is added") { navigator.searchText == "qu" }
+            await picture("search", in: folder)
+            press(.return)
+            await expect("Return opens the first result") { navigator.show?.name == "Quiet Country" && !navigator.isSearching }
+            PlaybackCheck.press("x")
+            await expect("search opens from a show too") { navigator.isSearching }
+            try? await Task.sleep(for: .milliseconds(300))
+            press(.escape)
+            await expect("Esc closes it, not the show") { !navigator.isSearching && navigator.show != nil }
+            navigator.goHome()
+
+            func show(_ name: String) -> LibraryOutline.Show? { model.outline.shows.first { $0.show.title == name } }
+            let count = model.outline.shows.count
+            guard let quiet = show("Quiet Country"), let moons = show("Paper Moons") else { return print("  FAILED: other library") }
+            navigator.merging = quiet
+            await sheet("merge", in: folder)
+            navigator.merging = nil
+            navigator.splitting = moons
+            await sheet("split", in: folder)
+            navigator.splitting = nil
+            model.merge(quiet, into: moons)
+            await expect("merging joins them") { model.outline.shows.count == count - 1 && show("Paper Moons")?.parts.count == 2 }
+            if let part = show("Paper Moons")?.parts.last { model.separate(part) }
+            await expect("and they come apart again") { model.outline.shows.count == count && show("Quiet Country") != nil }
+            let problem = await model.split(quiet.files, from: quiet, to: "Quiet Country")
+            await expect("a split needs another name") { problem != nil }
+            _ = await model.split(Array(quiet.files.prefix(1)), from: quiet, to: "Loud Country")
+            await expect("splitting makes a new show") { show("Loud Country")?.files.count == 1 && show("Quiet Country") != nil }
+            if let loud = show("Loud Country") { model.undoSplit(loud) }
+            await expect("and it goes back") { show("Loud Country") == nil }
+
+            let themes = ThemeModel.shared
+            let before = (themes.chosen, themes.followsSystem)
+            themes.followsSystem = false
+            for theme in Theme.all {
+                themes.chosen = theme
+                await picture("theme-\(theme.name)", in: folder)
+            }
+            (themes.chosen, themes.followsSystem) = before
+
+            if let settings = NSApp.mainMenu?.items.first?.submenu?.items.first(where: { $0.title.hasPrefix("Settings") }),
+                let menu = settings.menu
+            { menu.performActionForItem(at: menu.index(of: settings)) }
+            try? await Task.sleep(for: .seconds(1))
+            guard let window = NSApp.windows.first(where: { $0.isVisible && $0 !== PlayerWindow.current && $0.toolbar != nil })
+            else { return print("  settings open: FAILED") }
+            for item in window.toolbar?.items ?? [] where item.action != nil {
+                _ = NSApp.sendAction(item.action!, to: item.target, from: item)
+                try? await Task.sleep(for: .milliseconds(500))
+                WindowPicture.save(window, to: folder.appending(path: "settings-\(item.label).png"))
+            }
+        }
+
+        private static func sheet(_ name: String, in folder: URL) async {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard let sheet = PlayerWindow.current?.attachedSheet else { return print("  \(name): FAILED, no sheet") }
+            WindowPicture.save(sheet, to: folder.appending(path: name + ".png"))
+        }
+
 
         // MARK: - Subtitles
 

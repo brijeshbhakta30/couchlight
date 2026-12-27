@@ -27,6 +27,13 @@ final class LibraryNavigator {
     var showsFolders = false
     /// The title whose match is being chosen.
     var matching: LibraryOutline.Title?
+    /// The show being joined to another, or taken apart.
+    var merging: LibraryOutline.Show?
+    var splitting: LibraryOutline.Show?
+    var hasSheet: Bool { showsFolders || matching != nil || merging != nil || splitting != nil }
+
+    private(set) var isSearching = false
+    var searchText = ""
 
     /// Set by the screens, from what they show.
     @ObservationIgnored var homeGrid = KeyboardGrid<Item>()
@@ -76,6 +83,31 @@ final class LibraryNavigator {
 
     /// Leaves a show that is no longer in the library.
     func checkShow() { if showID != nil, show == nil { goHome() } }
+
+    // MARK: - Searching
+
+    /// Typing in the library starts a search with the first letter.
+    func search(for text: String = "") {
+        guard !library.outline.folders.isEmpty else { return }
+        searchText = text
+        isSearching = true
+    }
+
+    func endSearch() {
+        isSearching = false
+        searchText = ""
+    }
+
+    func open(_ result: LibraryFind) {
+        endSearch()
+        switch result {
+        case .title(let title): open(title)
+        case .episode(let show, let season, let episode):
+            open(show)
+            seasonID = season.id
+            selection = .episode(episode.id)
+        }
+    }
 
     // MARK: - Keys
 

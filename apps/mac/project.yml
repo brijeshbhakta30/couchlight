@@ -17,6 +17,7 @@ settings:
     ARCHS: arm64
     # Not sandboxed: the app is not going on the App Store.
     ENABLE_APP_SANDBOX: NO
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
 

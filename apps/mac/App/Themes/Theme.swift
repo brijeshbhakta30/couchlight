@@ -15,6 +15,28 @@ struct Theme: Equatable {
         name: "Lamplight", background: Color(hex: 0x16110D), surface: Color(hex: 0x221A14),
         text: Color(hex: 0xF5EBDD), mutedText: Color(hex: 0xB5A594), accent: Color(hex: 0xFFB454),
         isDark: true)
+    static let midnight = Theme(
+        name: "Midnight", background: Color(hex: 0x0C1220), surface: Color(hex: 0x161F33),
+        text: Color(hex: 0xE8EEFA), mutedText: Color(hex: 0x9BA9C4), accent: Color(hex: 0x6EA8FF),
+        isDark: true)
+    static let aurora = Theme(
+        name: "Aurora", background: Color(hex: 0x0B1716), surface: Color(hex: 0x142523),
+        text: Color(hex: 0xE4F3EF), mutedText: Color(hex: 0x93B0AA), accent: Color(hex: 0x4FE0B5),
+        isDark: true)
+    static let velvet = Theme(
+        name: "Velvet", background: Color(hex: 0x180D18), surface: Color(hex: 0x271628),
+        text: Color(hex: 0xF7E9F3), mutedText: Color(hex: 0xBCA0B6), accent: Color(hex: 0xFF7EB6),
+        isDark: true)
+    static let blackout = Theme(
+        name: "Blackout", background: Color(hex: 0x000000), surface: Color(hex: 0x121212),
+        text: Color(hex: 0xF2F2F2), mutedText: Color(hex: 0xA3A3A3), accent: Color(hex: 0xFFD166),
+        isDark: true)
+    static let paper = Theme(
+        name: "Paper", background: Color(hex: 0xFAF6EF), surface: Color(hex: 0xFFFFFF),
+        text: Color(hex: 0x231D17), mutedText: Color(hex: 0x6B5F53), accent: Color(hex: 0xA84A00),
+        isDark: false)
+
+    static let all = [lamplight, midnight, aurora, velvet, blackout, paper]
 }
 
 extension Color {

@@ -47,6 +47,8 @@ Check scanning with `--database=/tmp/test.sqlite --library=folder` in place of `
 
 `--subtitles=set` and then `kept` check subtitle files, timing and downloads, with `--opensubtitles=http://127.0.0.1:8124/api/v1/` as a stand-in.
 
+`--finishing=folder` checks search, merge, split, themes and settings. Its files must all differ, because identical files share a fingerprint. Run checks under `caffeinate -diu`, or the Mac may sleep in the middle.
+
 Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck.swift` lists the other options.
 
 `Couchlight.xcodeproj` and `App/Info.plist` are generated. Change `apps/mac/project.yml` instead, and run `xcodegen generate` again after adding or removing files in `App/`.
@@ -72,12 +74,15 @@ Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck
 - Pictures go through `ArtworkImage`, which reads them from disk at the size shown. `FrameGrabber` is the only thing that opens videos for pictures, and it stops for playback and ejecting.
 - There is one window, besides Settings. `RootView` shows the player over the library while `PlayerModel.hasVideo`. Every key press goes through `PlayerInput`: to the player's commands while a video is open, otherwise to `LibraryNavigator`.
 - A screen in the library gives the navigator a `KeyboardGrid` of what it shows, so the arrow keys and the layout cannot disagree.
-- Colours come only from `Theme`, through `@Environment(\.theme)`. The player is always black.
+- `mergeChoice`, `splitChoice` and `splitFolder` hold what the user joined and took apart. `GroupingChoices` applies them on every sync, after TMDB's merges, so they always win. `showPart` is rebuilt.
+- In the library, typing a letter starts a search, so plain letters cannot be library shortcuts.
+- Colours come only from `Theme`, through `@Environment(\.theme)`. `ThemeModel` decides which one. The player is always black.
 - Quality badges come from the file itself. The filename counts only until it has been read. See `VideoQuality`.
 - What plays next comes from `UpNext` in the core. `PlayerModel` owns the countdown, and going back into the video withdraws it.
 - `PlaybackProblem` turns failures into plain words. The engine's own messages only go to the log. The engine plays files with only sound, so `PlayerModel` stops those itself.
 - Keep one `AetherEngine` for the app's lifetime. Once a video has ended it must be loaded again. `PlayerModel` handles this.
 - Work on one milestone at a time (section 12). At the end, run the tests, report what works and what does not, give steps to check by hand, then stop for approval.
+- After changing a package's version, update `LicencesView` and run `Scripts/check-licences.sh`. The icon is drawn by `Scripts/draw-icon.swift`.
 - Do not add dependencies beyond section 3 without asking. Pin exact versions, and check the current README before using an API.
 - If the plan is wrong or impossible somewhere, say so and propose a change. Do not quietly work around it.
 - Never commit video files. Tests use empty files, or a few seconds of test pattern made with FFmpeg.

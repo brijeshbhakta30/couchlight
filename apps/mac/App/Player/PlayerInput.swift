@@ -34,8 +34,16 @@ enum PlayerInput {
     /// Space and Tab are left alone, for people who use macOS's own keyboard navigation.
     private static func pressInLibrary(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        guard modifiers.isEmpty else { return false }
         let navigator = LibraryNavigator.shared
+        // While searching, the search field has the keys.
+        guard !navigator.isSearching else { return false }
+        if modifiers.subtracting(.shift).isEmpty, let typed = event.characters?.first,
+            typed.isLetter || typed.isNumber, !LibraryModel.shared.outline.folders.isEmpty
+        {
+            navigator.search(for: String(typed))
+            return true
+        }
+        guard modifiers.isEmpty else { return false }
         switch event.keyCode {
         case Key.left: navigator.move(.left)
         case Key.right: navigator.move(.right)

@@ -48,8 +48,12 @@ struct ShowView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Button { navigator.goHome() } label: { Label("Library", systemImage: "chevron.left") }
-                .buttonStyle(SurfaceButtonStyle())
+            HStack {
+                Button { navigator.goHome() } label: { Label("Library", systemImage: "chevron.left") }
+                Spacer()
+                Button { navigator.search() } label: { Label("Search", systemImage: "magnifyingglass") }
+            }
+            .buttonStyle(SurfaceButtonStyle())
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(show.name).font(.system(size: 40, weight: .bold, design: .serif))
                     .accessibilityAddTraits(.isHeader)
@@ -72,7 +76,11 @@ struct ShowView: View {
                 }
             }
         }
-        .contextMenu { MatchButton(title: .show(show)) }
+        .contentShape(.rect)
+        .contextMenu {
+            MatchButton(title: .show(show))
+            GroupingMenu(show: show)
+        }
         .padding(.top, 20)
         .padding(.bottom, 10)
     }
