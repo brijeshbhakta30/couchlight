@@ -37,6 +37,7 @@
             if has("--log") { EngineLog.handler = { print("  engine: \($0)") } }
             player.toggleMute()
             player.remembersFiles = false
+            player.usesHistory = false
             let seconds = values(of: "--seconds").first.flatMap(Double.init) ?? 5
             // macOS slows down windows that are covered by others, which would show up as drops.
             NSApp.activate(ignoringOtherApps: true)

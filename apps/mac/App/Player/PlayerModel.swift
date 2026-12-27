@@ -24,6 +24,14 @@ final class PlayerModel {
     var dialog: Dialog?
     /// Whether opened files go in the Open Recent menu. Off during automatic checks.
     @ObservationIgnored var remembersFiles = true
+    /// Where positions and languages are saved. `nil` until the library is open.
+    @ObservationIgnored var history: WatchHistory?
+    /// Off during automatic checks, so they always start from the beginning.
+    @ObservationIgnored var usesHistory = true
+    /// Called when a video is closed or replaced, once its position is on its way to the database.
+    @ObservationIgnored var progressSaved: (() -> Void)?
+    /// Called when a video cannot continue because its drive was disconnected.
+    @ObservationIgnored var driveLost: ((_ name: String, _ isEjecting: Bool) -> Void)?
     /// Called when the player starts or stops needing the disk to itself.
     @ObservationIgnored var busyChanged: ((Bool) -> Void)?
 
@@ -65,6 +73,9 @@ final class PlayerModel {
     @ObservationIgnored private var hasChosenSubtitles = false
     @ObservationIgnored private var markedSoundTime: Double?
     @ObservationIgnored private var markedSubtitleTime: Double?
+    /// What is known about this video from last time. `nil` while it is not being recorded.
+    @ObservationIgnored private var session: WatchHistory.Session?
+    @ObservationIgnored private var regularSaving: Task<Void, Never>?
     /// Held only while a video is playing. See `updateActivity()`.
     @ObservationIgnored private var playbackActivity: (any NSObjectProtocol)?
 
@@ -107,11 +118,13 @@ final class PlayerModel {
 
     // MARK: - Opening
 
-    /// Plays a video from the start, or adds a subtitle file to the current one.
-    func open(_ url: URL) {
+    /// Plays a video from where it was left, or adds a subtitle file to the current one.
+    func open(_ url: URL, fromBeginning: Bool = false) {
         if SubtitleFile.isSubtitle(url) { return addSubtitles(url) }
         guard engine != nil else { return }
         PlayerWindow.show()
+        saveProgress()
+        session = nil
         self.url = url
         errorMessage = nil
         subtitleFiles = []
@@ -127,7 +140,17 @@ final class PlayerModel {
         shape = .original
         zoom = 1
         if remembersFiles { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
-        load(url)
+        startLoading { [weak self] in
+            guard let self else { return }
+            let current = generation
+            // The engine reports the last video's position until the new one has loaded.
+            let session = await findSession(for: url)
+            guard current == generation else { return }
+            let start = fromBeginning ? nil : session?.resumePosition
+            guard await load(url, at: start, preference: session?.preference) else { return }
+            self.session = session
+            if let start { show("Resuming from \(Timecode.format(start))") }
+        }
         let current = generation
         Task {
             let files = await Self.findSubtitles(for: url)
@@ -141,39 +164,58 @@ final class PlayerModel {
     /// choices.
     private func restart(at time: Double) {
         guard let url else { return }
-        load(url, at: time, audioTrack: audioTrackID, subtitleTrack: subtitleTrackID)
+        let (audioTrack, subtitleTrack) = (audioTrackID, subtitleTrackID)
+        startLoading { [weak self] in
+            _ = await self?.load(url, at: time, audioTrack: audioTrack, subtitleTrack: subtitleTrack)
+        }
     }
 
-    private func load(
-        _ url: URL, at time: Double? = nil, audioTrack: Int? = nil, subtitleTrack: Int? = nil
-    ) {
-        guard let engine else { return }
+    /// Makes everything started for the last video out of date, then runs the work.
+    private func startLoading(_ work: @escaping @MainActor () async -> Void) {
         generation += 1
+        loading?.cancel()
         seeking?.cancel()
         seeking = nil
         seekTarget = nil
+        loading = Task { await work() }
+    }
+
+    private func findSession(for url: URL) async -> WatchHistory.Session? {
+        guard usesHistory, let history else { return nil }
+        return await Task.detached { try? history.session(for: url) }.value
+    }
+
+    /// Returns whether the video loaded, and is still the one that is wanted.
+    private func load(
+        _ url: URL, at time: Double?, audioTrack: Int? = nil, subtitleTrack: Int? = nil,
+        preference: ShowPreference? = nil
+    ) async -> Bool {
+        guard let engine else { return false }
         let current = generation
         var options = LoadOptions()
         options.audioDelaySeconds = audioDelay
         options.externalSubtitles = subtitleFiles
         options.initialSubtitleTrackID = subtitleTrack
-        let speed = speed
-        loading = Task {
-            do {
-                _ = try await engine.load(
-                    url: url, startPosition: time, options: options,
-                    audioSourceStreamIndex: audioTrack.map(Int32.init))
-                if current == generation, speed != 1 { engine.setRate(Float(speed)) }
-            } catch is CancellationError {
-                // A newer file replaced this one before it finished loading.
-            } catch {
-                if current == generation { fail(error.localizedDescription) }
-            }
+        if let language = preference?.audioLanguage { options.preferredAudioLanguages = [language] }
+        do {
+            _ = try await engine.load(
+                url: url, startPosition: time, options: options,
+                audioSourceStreamIndex: audioTrack.map(Int32.init))
+            guard current == generation else { return false }
+            if speed != 1 { engine.setRate(Float(speed)) }
+            return true
+        } catch is CancellationError {
+            // A newer file replaced this one before it finished loading.
+        } catch {
+            if current == generation { fail(error.localizedDescription) }
         }
+        return false
     }
 
     /// Closes the video.
     func stop() {
+        saveProgress()
+        session = nil
         generation += 1
         loading?.cancel()
         seeking?.cancel()
@@ -182,6 +224,48 @@ final class PlayerModel {
         engine?.stop()
         url = nil
         errorMessage = nil
+        progressSaved?()
+    }
+
+    // MARK: - Watch history
+
+    /// Saves how far the video is. Does nothing while loading, when the position means nothing.
+    func saveProgress() {
+        guard let session, [.playing, .paused, .seeking, .ended].contains(state) else { return }
+        history?.save(
+            fingerprint: session.fingerprint, position: state == .ended ? duration : position,
+            duration: duration)
+    }
+
+    private func saveRegularly() {
+        regularSaving?.cancel()
+        guard isPlaying else { return }
+        regularSaving = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { saveProgress() }
+            }
+        }
+    }
+
+    /// Remembers a choice of language for the show's other episodes.
+    private func remember(_ change: (inout ShowPreference) -> Void) {
+        guard var preference = session?.preference else { return }
+        change(&preference)
+        session?.preference = preference
+        history?.save(preference)
+    }
+
+    /// Closes the video if it is on this drive, which is going away.
+    func driveRemoved(_ volume: URL, isEjecting: Bool = false) {
+        guard let url, url.path.hasPrefix(volume.path + "/") else { return }
+        closeForLostDrive(isEjecting: isEjecting)
+    }
+
+    private func closeForLostDrive(isEjecting: Bool = false) {
+        let name = fileName ?? "The video"
+        stop()
+        driveLost?(name, isEjecting)
     }
 
     /// Opens the video before or after this one in its folder, sorted as in Finder.
@@ -250,7 +334,10 @@ final class PlayerModel {
                 await engine.seek(to: next, exact: exact)
                 if current == generation, seekTarget == next { seekTarget = nil }
             }
-            if current == generation { seeking = nil }
+            if current == generation {
+                seeking = nil
+                saveProgress()
+            }
         }
     }
 
@@ -335,6 +422,9 @@ final class PlayerModel {
     func selectAudio(_ track: TrackInfo) {
         guard track.id != audioTrackID else { return }
         engine?.selectAudioTrack(index: track.id)
+        if let language = track.language.flatMap(LanguageTag.normalize) {
+            remember { $0.audioLanguage = language }
+        }
         show("Audio: \(track.title)")
     }
 
@@ -359,6 +449,12 @@ final class PlayerModel {
     func selectSubtitles(_ track: TrackInfo?) {
         hasChosenSubtitles = true
         turnOn(track)
+        remember {
+            $0.subtitlesOff = track == nil
+            if let language = track?.language.flatMap(LanguageTag.normalize) {
+                $0.subtitleLanguage = language
+            }
+        }
         show("Subtitles: \(track?.title ?? "Off")")
     }
 
@@ -443,8 +539,11 @@ final class PlayerModel {
                     url: file.url, name: file.url.lastPathComponent, language: file.language,
                     isForced: file.isForced, isHearingImpaired: file.isHearingImpaired))
         }
-        guard !hasChosenSubtitles, subtitleTrackID == nil else { return }
-        let languages = Locale.preferredLanguages.compactMap(LanguageTag.normalize)
+        guard !hasChosenSubtitles, subtitleTrackID == nil, session?.preference?.subtitlesOff != true
+        else { return }
+        let languages =
+            [session?.preference?.subtitleLanguage].compactMap { $0 }
+            + Locale.preferredLanguages.compactMap(LanguageTag.normalize)
         if let best = SubtitleFinder.best(of: files, languages: languages) {
             turnOn(tracks[best.url])
         } else if let track = embeddedSubtitles(for: languages) {
@@ -551,9 +650,18 @@ final class PlayerModel {
     }
 
     private func stateChanged(to newState: PlaybackState) {
+        let wasPlaying = isPlaying
         state = newState
-        if case .error(let message) = newState { fail(message) }
+        if case .error(let message) = newState {
+            if session != nil, let url, !FileManager.default.fileExists(atPath: url.path) {
+                closeForLostDrive()
+            } else {
+                fail(message)
+            }
+        }
         updateActivity()
+        if isPlaying != wasPlaying { saveRegularly() }
+        if newState == .paused || newState == .ended { saveProgress() }
         busyChanged?(newState == .playing || newState == .loading)
         if newState == .ended, repeats || loopEnd != nil {
             let start = loopEnd == nil ? 0 : loopStart ?? 0

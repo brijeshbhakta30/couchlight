@@ -17,6 +17,8 @@ final class LibraryModel {
     var message: String?
 
     @ObservationIgnored private var library: Library?
+    @ObservationIgnored private var history: WatchHistory?
+    @ObservationIgnored private var askForOutline: AsyncStream<Void>.Continuation?
     @ObservationIgnored private var watcher: FolderWatcher?
     @ObservationIgnored private var scanning: Task<Void, Never>?
     @ObservationIgnored private var readingDetails: Task<Void, Never>?
@@ -33,6 +35,10 @@ final class LibraryModel {
                 let database = try await Task.detached { try LibraryDatabase(at: url) }.value
                 let library = Library(database: database, probe: MediaProbe.read)
                 self.library = library
+                let (refreshes, askForOutline) = AsyncStream<Void>.makeStream(
+                    bufferingPolicy: .bufferingNewest(1))
+                self.askForOutline = askForOutline
+                followPlayer(WatchHistory(database: database))
                 watcher = FolderWatcher { ids in
                     Task { @MainActor in LibraryModel.shared.rescan(ids) }
                 }
@@ -41,13 +47,58 @@ final class LibraryModel {
                 }
                 followDrives()
                 rescan()
-                for try await outline in database.outlines() {
+                for try await outline in database.outlines(refreshes: refreshes) {
                     self.outline = outline
                     isLoaded = true
                 }
             } catch {
                 message = "The library could not be opened."
                 Self.log.error("Library failed: \(error, privacy: .private)")
+            }
+        }
+    }
+
+    private func followPlayer(_ history: WatchHistory) {
+        self.history = history
+        let player = PlayerModel.shared
+        player.history = history
+        player.progressSaved = { [weak self] in self?.showHistory() }
+        player.driveLost = { [weak self] name, isEjecting in
+            // An eject can still be refused, for example because another app uses the drive.
+            self?.message =
+                isEjecting
+                ? "“\(name)” was closed so its drive can be ejected. Your place is saved."
+                : "The drive with “\(name)” was disconnected. Your place is saved."
+        }
+        // Moments after which the app might not get another chance to save.
+        for (center, name) in [
+            (NotificationCenter.default, NSApplication.didResignActiveNotification),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.willSleepNotification),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.willPowerOffNotification),
+        ] {
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { PlayerModel.shared.saveProgress() }
+            }
+        }
+    }
+
+    /// Refreshes the screens once everything watched so far has been saved.
+    private func showHistory() {
+        history?.afterSaves { [askForOutline] in askForOutline?.yield() }
+    }
+
+    /// Marks every version of these videos, given in the order they are watched.
+    func mark(_ files: [MediaFile], watched: Bool) {
+        guard let library, let history else { return }
+        Task {
+            let fingerprints = try? await library.fingerprints(ofFiles: files.compactMap(\.id))
+            let videos = files.compactMap { file in
+                file.id.flatMap { fingerprints?[$0] }.map { ($0, file.duration ?? 0) }
+            }
+            history.mark(videos, watched: watched)
+            showHistory()
+            if videos.count < files.count {
+                message = "Some videos could not be marked. Connect their drive and try again."
             }
         }
     }
@@ -165,25 +216,60 @@ final class LibraryModel {
                 MainActor.assumeIsolated { LibraryModel.shared.rescan() }
             }
         }
+        center.addObserver(
+            forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main
+        ) { notification in
+            let volume = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
+            MainActor.assumeIsolated { if let volume { PlayerModel.shared.driveRemoved(volume) } }
+        }
         // Let go of the drive, or macOS would say it is in use.
         center.addObserver(
             forName: NSWorkspace.willUnmountNotification, object: nil, queue: .main
-        ) { _ in
+        ) { notification in
+            let volume = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
             MainActor.assumeIsolated {
+                if let volume { PlayerModel.shared.driveRemoved(volume, isEjecting: true) }
                 let model = LibraryModel.shared
                 model.scanning?.cancel()
                 model.readingDetails?.cancel()
+                if let volume { LibraryModel.waitForOpenFiles(on: volume) }
                 // In case the drive stays after all.
                 model.rescan(nil, after: .seconds(5))
             }
         }
     }
 
+    /// The player and the scanner close their files on other threads, shortly after they are told to
+    /// stop. The eject goes ahead as soon as this returns, so it waits for them, but never for long.
+    private static func waitForOpenFiles(on volume: URL) {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while hasOpenFiles(on: volume), ContinuousClock.now < deadline { usleep(10_000) }
+    }
+
+    private static func hasOpenFiles(on volume: URL) -> Bool {
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        return (0..<getdtablesize()).contains { file in
+            guard fcntl(file, F_GETPATH, &path) == 0 else { return false }
+            let end = path.firstIndex(of: 0) ?? path.endIndex
+            return String(decoding: path[..<end].map(UInt8.init(bitPattern:)), as: UTF8.self)
+                .hasPrefix(volume.path + "/")
+        }
+    }
+
     // MARK: - Playing
 
     /// Plays the first of several versions, which is the best one that is available.
-    func playBest(of files: [MediaFile]) {
-        if let file = files.first { play(file) }
+    func playBest(of files: [MediaFile], fromBeginning: Bool = false) {
+        if let file = files.first { play(file, fromBeginning: fromBeginning) }
+    }
+
+    private func explainMissing(_ file: MediaFile) {
+        if outline.isAvailable(file) {
+            message = "“\(file.name)” is no longer there. It may have been moved or renamed, so the library is looking for it."
+            rescan([file.folderID])
+        } else {
+            message = "“\(file.name)” is not available. Connect its drive and try again."
+        }
     }
 
     func showInFinder(_ file: MediaFile) {
@@ -192,18 +278,18 @@ final class LibraryModel {
             if let url = try? await library.url(ofFile: id) {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } else {
-                message = "“\(file.name)” is not available. Connect its drive and try again."
+                explainMissing(file)
             }
         }
     }
 
-    func play(_ file: MediaFile) {
+    func play(_ file: MediaFile, fromBeginning: Bool = false) {
         guard let library, let id = file.id else { return }
         Task {
             if let url = try? await library.url(ofFile: id) {
-                PlayerModel.shared.open(url)
+                PlayerModel.shared.open(url, fromBeginning: fromBeginning)
             } else {
-                message = "“\(file.name)” is not available. Connect its drive and try again."
+                explainMissing(file)
             }
         }
     }

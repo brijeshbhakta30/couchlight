@@ -64,23 +64,21 @@ struct ShowView: View {
     }
 
     @ViewBuilder private var playButton: some View {
-        let first = library.outline.firstEpisode(of: show)
+        let main = library.outline.mainEpisode(of: show)
         Button {
             navigator.clearSelection()
-            navigator.playFirst()
+            navigator.playMain()
         } label: {
-            if let first {
+            if let main {
                 Label(
-                    first.season.season.number == 0
-                        ? "Play Special \(first.episode.episode.number)"
-                        : "Play S\(first.season.season.number) E\(first.episode.episode.number)",
+                    "\(main.episode.state?.progress == nil ? "Play" : "Resume") \(main.label)",
                     systemImage: "play.fill")
             } else {
                 Text("Not connected")
             }
         }
         .buttonStyle(AccentButtonStyle())
-        .disabled(first == nil)
+        .disabled(main == nil)
         .selectionOutline(navigator.selection == .play)
     }
 
@@ -108,7 +106,7 @@ struct ShowView: View {
             VideoRow(
                 item: .episode(episode.id), number: episode.episode.number,
                 title: episode.episode.title ?? "Episode \(episode.episode.number)",
-                files: episode.files)
+                files: episode.files, state: episode.state)
         }
         if !season.missingEpisodes.isEmpty {
             Text("Not in your library: \(Self.ranges(season.missingEpisodes))")
@@ -146,6 +144,7 @@ private struct VideoRow: View {
     let number: Int?
     let title: String
     let files: [MediaFile]
+    var state: WatchState?
     @State private var isHovered = false
     @State private var navigator = LibraryNavigator.shared
     @Environment(\.theme) private var theme
@@ -162,6 +161,9 @@ private struct VideoRow: View {
                     Text(number.map { "\($0). \(title)" } ?? title).font(.headline).lineLimit(2)
                     Text(isAvailable ? details : "Not connected")
                         .font(.callout).foregroundStyle(theme.mutedText)
+                    if let progress = state?.progress {
+                        ProgressLine(value: progress).frame(width: 160).padding(.top, 4)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -177,14 +179,19 @@ private struct VideoRow: View {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(theme.accent, lineWidth: 3)
             }
         }
-        .contextMenu { FileMenu(files: files) }
+        .contextMenu { FileMenu(files: files, state: state) }
         .id(item)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(number.map { "Episode \($0), \(title)" } ?? title)
-        .accessibilityValue(
-            ([isAvailable ? details : "Not connected"] + (files.first?.quality.badges ?? []))
-                .joined(separator: ", "))
+        .accessibilityValue(spokenDetails(isAvailable))
         .accessibilityAddTraits(navigator.selection == item ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func spokenDetails(_ isAvailable: Bool) -> String {
+        var parts = [isAvailable ? details : "Not connected"]
+        if state?.isWatched == true { parts.append("Watched") }
+        parts += files.first?.quality.badges ?? []
+        return parts.joined(separator: ", ")
     }
 
     private var still: some View {
@@ -196,12 +203,16 @@ private struct VideoRow: View {
                     .foregroundStyle(isHovered ? theme.accent : theme.mutedText.opacity(0.6))
             }
             .overlay(alignment: .topTrailing) { QualityBadges(quality: files.first?.quality).padding(6) }
+            .overlay(alignment: .topLeading) { if state?.isWatched == true { WatchedTick().padding(6) } }
             .frame(width: 176, height: 99)
     }
 
     private var details: String {
         var parts: [String] = []
         if let duration = files.first?.duration, duration > 0 { parts.append(TitleCard.length(duration)) }
+        if let state, state.progress != nil {
+            parts.append("\(TitleCard.length(state.duration - state.position)) left")
+        }
         if files.count > 1 { parts.append("\(files.count) versions") }
         return parts.joined(separator: " · ")
     }

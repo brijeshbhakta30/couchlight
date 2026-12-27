@@ -36,12 +36,14 @@ public struct LibraryOutline: Equatable, Sendable {
     public struct Episode: Identifiable, Equatable, Sendable {
         public let episode: CouchlightCore.Episode
         public let files: [MediaFile]
+        public let state: WatchState?
         public var id: String { "episode \(episode.id ?? 0)" }
     }
 
     public struct Movie: Identifiable, Equatable, Sendable {
         public let movie: CouchlightCore.Movie
         public let files: [MediaFile]
+        public let state: WatchState?
         public var id: String { "movie \(movie.id ?? 0)" }
     }
 
@@ -131,6 +133,12 @@ public struct LibraryOutline: Equatable, Sendable {
             !$0.hasDetails && $0.detailAttempts < 2 && available.contains($0.folderID)
         }
 
+        let records = Dictionary(
+            uniqueKeysWithValues: try PlaybackRecord.fetchAll(db).map { ($0.fingerprint, $0.state) })
+        func state(of files: [MediaFile]) -> WatchState? {
+            WatchState.combined(files.compactMap { $0.fingerprint.flatMap { records[$0] } })
+        }
+
         let byID = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1.id, $0) })
         let links = Dictionary(grouping: try MediaFileEpisode.fetchAll(db), by: \.episodeID)
         let episodes = Dictionary(
@@ -150,13 +158,18 @@ public struct LibraryOutline: Equatable, Sendable {
                             episodes: (season.id.flatMap { episodes[$0] } ?? []).map { episode in
                                 let indexes = (episode.id.flatMap { links[$0] } ?? [])
                                     .compactMap { byID[$0.fileID] }.sorted()
-                                return Episode(episode: episode, files: indexes.map { files[$0] })
+                                let versions = indexes.map { files[$0] }
+                                return Episode(
+                                    episode: episode, files: versions, state: state(of: versions))
                             },
                             unnumbered: season.id.flatMap { bySeason[$0] } ?? [])
                     })
             }
         movies = try CouchlightCore.Movie.order(Column("groupingKey"), Column("year")).fetchAll(db)
-            .map { movie in Movie(movie: movie, files: movie.id.flatMap { byMovie[$0] } ?? []) }
+            .map { movie in
+                let versions = movie.id.flatMap { byMovie[$0] } ?? []
+                return Movie(movie: movie, files: versions, state: state(of: versions))
+            }
     }
 }
 
@@ -169,13 +182,22 @@ extension MediaFile {
 }
 
 extension LibraryDatabase {
+    private static let libraryTables: [any DatabaseRegionConvertible] = [
+        "libraryFolder", "mediaFile", "mediaFileEpisode", "show", "season", "episode", "movie",
+    ].map { Table($0) }
+
     /// The library now, and again whenever it changes. Quick changes are combined, because reading a
     /// new folder saves something for every file.
-    public func outlines(every interval: Duration = .milliseconds(500)) -> AsyncThrowingStream<LibraryOutline, Error> {
+    /// - Parameter refreshes: asks for it again. Watch history needs this, because it is saved every
+    ///   few seconds during playback, when nobody is looking at the library.
+    public func outlines(
+        refreshes: AsyncStream<Void> = AsyncStream { $0.finish() },
+        every interval: Duration = .milliseconds(500)
+    ) -> AsyncThrowingStream<LibraryOutline, Error> {
         AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let (changes, changed) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
             changed.yield()
-            let observation = DatabaseRegionObservation(tracking: .fullDatabase).start(
+            let observation = DatabaseRegionObservation(tracking: Self.libraryTables).start(
                 in: writer, onError: { continuation.finish(throwing: $0) }, onChange: { _ in changed.yield() })
             let task = Task.detached(priority: .userInitiated) {
                 do {
@@ -185,8 +207,10 @@ extension LibraryDatabase {
                     }
                 } catch { continuation.finish(throwing: error) }
             }
+            let forwarding = Task { for await _ in refreshes { changed.yield() } }
             continuation.onTermination = { _ in
                 observation.cancel()
+                forwarding.cancel()
                 task.cancel()
             }
         }

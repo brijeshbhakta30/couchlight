@@ -7,11 +7,15 @@
     ///
     ///     Couchlight --database=/tmp/test.sqlite --library=folder [--watch=20] [--list]
     ///         [--screens=folder] [--scroll]
+    ///         [--history=play|resume|drive]
     ///
     /// - `--database` is required, so a check never touches the real library.
     /// - `--watch` stays open for a while and prints every change, for unplugging drives.
     /// - `--screens` goes through the screens with the keyboard and saves a picture of each.
     /// - `--scroll` holds the down arrow and measures how long the main thread is blocked.
+    /// - `--history=play` plays part of a show and waits to be killed. `--history=resume` then checks
+    ///   what was kept. `--history=drive` plays a film and waits for its drive to be ejected. It
+    ///   saves pictures if `--screens` gives a folder.
     /// - `--list` prints every file with its badges.
     @MainActor
     enum LibraryCheck {
@@ -30,6 +34,19 @@
             print("loaded with \(summary) at \(Date.now.timeIntervalSince1970)")
             if CommandLine.arguments.contains("--scroll") {
                 await checkScrolling()
+                return NSApp.terminate(nil)
+            }
+
+            if let part = value(of: "--history") {
+                player.remembersFiles = false
+                player.toggleMute()
+                await waitUntil { !model.isScanning }
+                try? await Task.sleep(for: .seconds(1))
+                switch part {
+                case "play": await playUntilKilled()
+                case "drive": await playUntilEjected()
+                default: await checkHistory()
+                }
                 return NSApp.terminate(nil)
             }
 
@@ -91,10 +108,16 @@
 
             press(.down)
             await expect("down selects the first title") { navigator.selection != nil }
+            // The first row can be the single "Continue watching" banner.
+            let rows = navigator.homeGrid.rows
+            guard let row = rows.firstIndex(where: { $0.count > 2 }) else {
+                return print("no row with three titles")
+            }
+            for _ in 0..<row { press(.down) }
             press(.right)
             press(.right)
             press(.left)
-            await expect("right, right, left") { navigator.selection == navigator.homeGrid.rows[0][1] }
+            await expect("right, right, left") { navigator.selection == rows[row][1] }
             await picture("home-selected", in: folder)
 
             guard let show = model.outline.shows.first(where: { $0.seasons.count > 1 }) else {
@@ -161,6 +184,105 @@
             delays.sort()
             print("scrolled to \(navigator.selection.map { "\($0)" } ?? "nothing")")
             print("delay per key: typical \(delays[75]), worst 5% \(delays[142]), longest \(delays[149])")
+        }
+
+        /// The first show whose episodes are long enough to be resumed.
+        private static var longShow: LibraryOutline.Show? {
+            model.outline.shows.first { ($0.files.first?.duration ?? 0) > 50 }
+        }
+
+        private static func playUntilKilled() async {
+            guard let show = longShow, let first = model.outline.firstEpisode(of: show) else { return }
+            model.playBest(of: first.episode.files)
+            await waitUntil { player.position > 0.3 }
+            player.seek(to: 32)
+            await waitUntil { player.position >= 32.5 }
+            // No pause and no quit, so only the regular saving can have kept this.
+            while true {
+                print("at \(player.position)")
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+
+        private static func playUntilEjected() async {
+            guard let movie = model.outline.movies.first else { return }
+            model.playBest(of: movie.files)
+            await waitUntil { player.position > 0.3 }
+            player.seek(to: 35)
+            await waitUntil { player.position >= 35.3 }
+            print("playing")
+            await waitUntil(seconds: 20) { !player.hasVideo }
+            print("closed: \(!player.hasVideo), engine \(player.engine.map { "\($0.state)" } ?? "-")")
+            await waitUntil(seconds: 3) { !model.outline.continueWatching.isEmpty }
+            print("message: \(model.message ?? "none")")
+            print("kept \(model.outline.continueWatching.first?.state?.position ?? -1)")
+        }
+
+        private static func checkHistory() async {
+            guard let show = longShow else { return }
+            let first = model.outline.continueWatching.first
+            print("kept \(first?.state?.position ?? -1)")
+            await expect("the show is in Continue Watching") { first?.id == show.id }
+            let folder = value(of: "--screens").map { URL(filePath: $0) }
+            if let folder { await picture("hero", in: folder) }
+            press(.down)
+            await expect("down selects Resume") { navigator.selection == .hero }
+            let start = first?.state?.resumePosition ?? 0
+            press(.return)
+            await expect("Return resumes a little earlier") {
+                player.isPlaying && player.position >= start - 0.5 && player.position < start + 3
+            }
+            print("  resumed at \(player.position), wanted \(start)")
+            if let folder { await picture("resumed", in: folder) }
+
+            // Closing saves at once.
+            player.seek(to: 40, exact: true)
+            await waitUntil { player.position >= 40.2 }
+            press(.escape)
+            await expect("closing saves the place") {
+                (model.outline.continueWatching.first?.state?.position ?? 0) >= 40
+            }
+            press(.return)
+            await waitUntil { player.position > 36 && player.isPlaying }
+            player.seek(to: player.duration * 0.92)
+            await waitUntil { player.position > player.duration * 0.91 }
+            press(.escape)
+            await expect("a finished episode offers the next one") {
+                if case .episode(let next) = model.outline.continueWatching.first {
+                    return next.label == "S1 E2" && next.show.id == show.id
+                }
+                return false
+            }
+            if let folder { navigator.open(show) ; await picture("show-watched", in: folder) }
+            model.mark(show.files, watched: true)
+            await expect("marking the show as watched") {
+                model.outline.shows.first { $0.id == show.id }?.isWatched == true
+            }
+            model.mark(show.files, watched: false)
+            await expect("marking it as unwatched") { model.outline.continueWatching.isEmpty }
+
+            // Languages chosen in one episode are used in the next.
+            let episodes = show.seasons.flatMap(\.episodes)
+            guard episodes.count > 1 else { return }
+            model.playBest(of: episodes[0].files)
+            await waitUntil { player.position > 0.3 && player.subtitleTrackID != nil }
+            guard let french = player.subtitleTracks.first(where: { $0.title.contains("French") }) else {
+                return print("  no French subtitles to check with")
+            }
+            player.selectSubtitles(french)
+            player.stop()
+            model.playBest(of: episodes[1].files)
+            await expect("the next episode has French subtitles too") {
+                player.isPlaying && player.subtitleTrackID == french.id
+            }
+            player.selectSubtitles(nil)
+            player.stop()
+            model.playBest(of: episodes[0].files)
+            await waitUntil { player.position > 1.5 }
+            await expect("and none once they are turned off") { player.subtitleTrackID == nil }
+            player.stop()
+            model.mark(show.files, watched: false)
+            try? await Task.sleep(for: .milliseconds(500))
         }
 
         private static func isSelected(_ show: LibraryOutline.Show) -> Bool {
