@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="lamplight">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Couchlight: your own shows and movies, on a shelf</title>
+<meta name="description" content="A free Mac app that turns folders of video files into a library of shows and movies, remembers where you stopped, and plays nearly everything.">
+<meta name="theme-color" content="#16110D">
+<link rel="icon" type="image/png" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Couchlight">
+<meta property="og:description" content="Your shows, off the hard drive and onto the shelf. A free Mac app for the videos you already have.">
+<meta property="og:url" content="https://brijeshbhakta30.github.io/couchlight/">
+<meta property="og:image" content="https://brijeshbhakta30.github.io/couchlight/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Couchlight icon, a sofa under a lamp, beside the words: Your shows, off the hard drive and onto the shelf.">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+/* The same six themes as the app. See apps/mac/App/Themes/Theme.swift. */
+:root, [data-theme=lamplight] { --bg:#16110D; --surface:#221A14; --text:#F5EBDD; --muted:#B5A594; --accent:#FFB454; color-scheme:dark }
+[data-theme=midnight] { --bg:#0C1220; --surface:#161F33; --text:#E8EEFA; --muted:#9BA9C4; --accent:#6EA8FF; color-scheme:dark }
+[data-theme=aurora]   { --bg:#0B1716; --surface:#142523; --text:#E4F3EF; --muted:#93B0AA; --accent:#4FE0B5; color-scheme:dark }
+[data-theme=velvet]   { --bg:#180D18; --surface:#271628; --text:#F7E9F3; --muted:#BCA0B6; --accent:#FF7EB6; color-scheme:dark }
+[data-theme=blackout] { --bg:#000000; --surface:#121212; --text:#F2F2F2; --muted:#A3A3A3; --accent:#FFD166; color-scheme:dark }
+[data-theme=paper]    { --bg:#FAF6EF; --surface:#FFFFFF; --text:#231D17; --muted:#6B5F53; --accent:#A84A00; color-scheme:light }
+
+:root {
+  --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --line: color-mix(in srgb, var(--text) 14%, transparent);
+}
+* { box-sizing: border-box }
+html { scroll-behavior: smooth }
+body { margin:0; background:var(--bg); color:var(--text); font:1.0625rem/1.6 var(--sans); transition:background-color .35s, color .35s; -webkit-text-size-adjust:100% }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin:0; padding:0 }
+ul, ol { list-style:none }
+h1, h2 { font-family:var(--serif); font-weight:600; line-height:1.1; letter-spacing:-.015em; text-wrap:balance }
+h1 { font-size:clamp(2.5rem, 7vw, 4.75rem) }
+h2 { font-size:clamp(1.9rem, 4.2vw, 3rem) }
+a { color:var(--accent); text-underline-offset:.2em }
+button { font:inherit; color:inherit; cursor:pointer }
+:focus-visible { outline:3px solid var(--accent); outline-offset:3px; border-radius:8px }
+code { font:.875em/1.5 var(--mono) }
+.wrap { width:min(1120px, 100% - 2.5rem); margin-inline:auto }
+.muted { color:var(--muted) }
+.lede { color:var(--muted); font-size:1.1875rem; max-width:36rem; margin-top:1rem; text-wrap:pretty }
+section { padding-block:clamp(4rem, 9vw, 7rem) }
+.skip { position:absolute; left:1rem; top:-4rem; background:var(--accent); color:var(--bg); padding:.5rem 1rem; border-radius:8px; z-index:9 }
+.skip:focus { top:1rem }
+.hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+
+.button { display:inline-block; border:0; border-radius:10px; padding:.7rem 1.25rem; font-weight:600; background:var(--accent); color:var(--bg); text-decoration:none }
+.button.quiet { background:var(--surface); color:var(--text) }
+span.button { background:none; color:var(--text); box-shadow:inset 0 0 0 1.5px var(--muted) }
+
+/* Top */
+.top { position:relative; overflow:hidden; padding-block:1.5rem clamp(4rem, 8vw, 6rem) }
+.top::before { content:""; position:absolute; top:0; left:50%; width:min(1500px, 190vw); height:52rem; translate:-50%; pointer-events:none;
+  background:linear-gradient(color-mix(in srgb, var(--accent) 34%, transparent), transparent 88%); clip-path:polygon(43% 0, 57% 0, 100% 100%, 0 100%) }
+.top > * { position:relative }
+.brand { display:flex; align-items:center; gap:.6rem; font-weight:600 }
+.brand img { width:40px; height:40px }
+.brand a { margin-left:auto; color:var(--text) }
+.hero { text-align:center; padding-block:clamp(3.5rem, 9vw, 6.5rem) 3.5rem }
+.hero h1 { max-width:15ch; margin-inline:auto }
+.hero .lede { margin-inline:auto; color:var(--text) }
+.actions { display:flex; flex-wrap:wrap; justify-content:center; gap:.75rem; margin:2rem 0 1rem }
+
+/* Live preview */
+.swatches { display:flex; flex-wrap:wrap; justify-content:center; gap:.5rem; margin-bottom:1.25rem }
+.swatches button { display:flex; align-items:center; gap:.5rem; padding:.45rem .85rem .45rem .5rem; border-radius:99px; border:1.5px solid transparent; background:var(--surface); font-size:.9375rem }
+.swatches button[aria-pressed=true] { border-color:var(--accent) }
+.swatches i { width:1.4rem; height:1.4rem; border-radius:50%; background:linear-gradient(135deg, var(--bg) 50%, var(--accent) 50%); box-shadow:0 0 0 1px var(--muted) }
+.window { background:var(--bg); border-radius:14px; box-shadow:0 0 0 1px var(--line), 0 40px 90px -30px #000a; overflow:hidden; text-align:left; transition:background-color .35s }
+.bar { display:flex; align-items:center; gap:.5rem; padding:.8rem 1rem; font-size:.8125rem; font-weight:600; color:var(--muted) }
+.bar i { width:12px; height:12px; border-radius:50%; background:#EC6A5E } .bar i + i { background:#F4BF4F } .bar i + i + i { background:#61C554; margin-right:.5rem }
+.screen { height:clamp(27rem, 58vw, 36rem); overflow:hidden auto; padding:.75rem clamp(1rem, 3vw, 1.75rem) 2rem }
+.screen h3 { font-size:1.125rem; margin:1.5rem 0 .75rem }
+.feature { position:relative; display:flex; align-items:end; min-height:15rem; border-radius:12px; overflow:hidden; color:#fff; background:#0A1722 }
+.feature svg { position:absolute; inset:0 0 0 auto; width:min(27rem, 100%); height:100%; mask:linear-gradient(90deg, #0000, #000 35%) }
+.feature::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg, #000b 20%, #0000 75%) }
+.feature div { position:relative; z-index:1; padding:1.25rem 1.5rem; max-width:26rem }
+.feature strong { display:block; font:600 1.9rem/1.15 var(--serif) }
+.feature button { margin-top:.8rem; border:0 }
+.shelf { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:1.1rem }
+.card { display:flex; flex-direction:column; justify-content:start; border:0; background:none; padding:0; text-align:left; font-size:.875rem; border-radius:10px }
+.card .art { width:100%; transition:scale .2s } .card:hover .art { scale:1.03 }
+.art { position:relative; display:block; aspect-ratio:2/3; border-radius:10px; overflow:hidden; margin-bottom:.45rem; color:#fff }
+.art svg { position:absolute; inset:0; width:100%; height:100% }
+.art b { position:absolute; inset:auto 0 0; padding:2.5rem .8rem .8rem; font:600 1.0625rem/1.2 var(--serif); background:linear-gradient(#0000, #000c) }
+.art em { position:absolute; top:.5rem; right:.5rem; background:#000; border-radius:4px; padding:.05rem .35rem; font:700 .6875rem/1.5 var(--sans) }
+.detail { display:grid; grid-template-columns:minmax(7rem, 13rem) 1fr; gap:clamp(1rem, 3vw, 2rem); margin-top:1rem }
+.detail h3 { font:600 1.9rem/1.15 var(--serif); margin:0 }
+.episodes li { display:flex; gap:.9rem; padding:.6rem 0; border-top:1px solid var(--line) }
+.episodes span:first-child { color:var(--muted); min-width:1.2rem; text-align:right; font-variant-numeric:tabular-nums }
+.episodes span:last-child:not(:first-child) { color:var(--muted); margin-left:auto; white-space:nowrap }
+
+/* Folders become shows */
+.folders { background:var(--surface); transition:background-color .35s; padding-block:clamp(5rem, 11vw, 9rem) }
+.folders .head { text-align:center } .folders .lede { margin-inline:auto }
+.stage { display:grid; place-items:center; min-height:26rem; margin-top:1.5rem }
+.stage > * { grid-area:1/1; transition:transform .9s cubic-bezier(.6, 0, .2, 1), opacity .45s }
+.folder { width:min(24rem, 42%) }
+.folder .tab { display:inline-block; background:color-mix(in srgb, var(--accent) 30%, var(--surface)); font:600 .9375rem var(--mono); padding:.55rem 1rem .45rem; border-radius:10px 10px 0 0 }
+.folder ul { background:color-mix(in srgb, var(--accent) 14%, var(--surface)); border-radius:0 12px 12px 12px; padding:1.4rem 1.5rem; font:clamp(.875rem, 1.5vw, 1.0625rem)/2.1 var(--mono) }
+.folder.one { transform:translateX(-62%) } .folder.two { transform:translateX(62%) }
+.joined { width:min(40rem, 100%); display:grid; grid-template-columns:minmax(6.5rem, 14rem) 1fr; gap:clamp(1rem, 4vw, 2rem); align-items:center; background:var(--bg); border-radius:18px; padding:clamp(1rem, 3vw, 1.75rem) }
+.joined .art { margin:0 }
+.joined h3 { font:600 clamp(1.5rem, 4vw, 2.1rem)/1.15 var(--serif) }
+.seasons { display:flex; flex-wrap:wrap; gap:.5rem; margin:.9rem 0 .6rem }
+.seasons button { border:0; border-radius:8px; padding:.4rem .8rem; background:var(--surface); font-size:.9375rem }
+.seasons button[aria-pressed=true] { background:var(--text); color:var(--bg) }
+.stage[data-state=apart] .joined { opacity:0; transform:scale(.9); visibility:hidden }
+.stage[data-state=joined] .folder { opacity:0; transform:scale(.6); visibility:hidden; transition:transform .9s cubic-bezier(.6, 0, .2, 1), opacity .35s .55s, visibility 0s .9s }
+.stage[data-state=joined] .joined { transition:transform .6s .7s cubic-bezier(.2, .8, .3, 1), opacity .4s .7s }
+.after { text-align:center; margin-top:2rem }
+.after p { max-width:34rem; margin:1.25rem auto 0 }
+
+/* Subtitles */
+.split { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); gap:clamp(2rem, 6vw, 5rem); align-items:center }
+.scene { background:#000; color:#fff; border-radius:14px; overflow:hidden; box-shadow:0 0 0 1px var(--line) }
+.scene svg { display:block; width:100% }
+.mouth { transform-box:fill-box; transform-origin:center; transform:scaleY(.16) }
+.talking .mouth { animation:talk .28s infinite alternate } .paused .mouth { animation-play-state:paused } @keyframes talk { to { transform:scaleY(1) } }
+.picture { position:relative }
+.words { position:absolute; inset:auto 0 6%; text-align:center; opacity:0 } .words.on { opacity:1 }
+.words span { background:#000b; padding:.25rem .7rem; border-radius:4px; font-size:clamp(1rem, 2.4vw, 1.3rem) }
+.tracks { position:relative; padding:1rem 1rem 1.1rem 6.2rem; font-size:.8125rem }
+.track { position:relative; height:1.5rem; margin:.35rem 0; background:#ffffff1a; border-radius:5px }
+.track > span { position:absolute; right:calc(100% + .7rem); line-height:1.5rem }
+.track i { position:absolute; inset:0 auto 0 0; border-radius:5px; background:#F5EBDD } .track + .track i { background:#FFB454 }
+.head-line { position:absolute; inset:.9rem 1rem .9rem 6.2rem; pointer-events:none } .head-line i { position:absolute; inset:0 auto; width:2px; background:#fff }
+.controls { margin-top:1.25rem }
+.controls label { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.25rem 1rem; font-weight:600 }
+.controls output { font-weight:400; color:var(--muted); font-variant-numeric:tabular-nums } .controls output.good { color:var(--accent); font-weight:600 }
+.controls input { width:100%; height:2.5rem; margin:0; accent-color:var(--accent); cursor:pointer }
+.ends { display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:.875rem }
+.ends button { border:0; border-radius:8px; background:var(--surface); color:var(--text); padding:.35rem .8rem }
+
+/* Continue watching */
+.resume { display:grid; grid-template-columns:repeat(3, 1fr); gap:1.25rem; margin-top:2.5rem }
+.wide .art { aspect-ratio:16/9; margin-bottom:.7rem }
+.wide .art u { position:absolute; inset:auto .7rem .7rem; height:4px; border-radius:2px; background:#fff6 } .wide .art u i { display:block; height:100%; border-radius:2px; background:#FFB454 }
+
+/* Formats, privacy, install */
+.formats { border-top:1px solid var(--line); margin-top:2.5rem }
+.formats div { display:grid; grid-template-columns:9rem 1fr; gap:.25rem 2rem; padding:1rem 0; border-bottom:1px solid var(--line) }
+.formats dt { font-weight:600 }
+.sent { width:100%; border-collapse:collapse; margin-top:2.5rem; text-align:left }
+.sent th, .sent td { padding:1rem 1.5rem 1rem 0; border-bottom:1px solid var(--line); vertical-align:top } .sent thead th { color:var(--muted); font-weight:400 }
+.steps { counter-reset:step; display:grid; grid-template-columns:repeat(3, 1fr); gap:2rem; margin-top:2.5rem }
+.steps li { counter-increment:step } .steps li::before { content:counter(step); display:block; font:600 2.5rem/1 var(--serif); color:var(--accent); margin-bottom:.75rem }
+.steps h3 { font-size:1.1875rem; margin-bottom:.35rem }
+.terminal { margin-top:2.5rem; background:var(--surface); border-radius:12px; padding:1.25rem 1.5rem }
+.terminal pre { margin:.6rem 0 0; overflow-x:auto; padding-bottom:.25rem }
+footer { border-top:1px solid var(--line); padding-block:2.5rem 3.5rem; color:var(--muted); font-size:.9375rem }
+footer p + p { margin-top:.75rem } footer p { max-width:44rem }
+
+@media (max-width:760px) {
+  .split, .steps, .resume { grid-template-columns:1fr }
+  .shelf { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:.8rem } .shelf > :nth-child(n+4) { display:none }
+  .art b { font-size:.9375rem; padding-inline:.6rem }
+  .stage { min-height:33rem } .folder { width:100% }
+  .joined { grid-template-columns:5.5rem minmax(0, 1fr) }
+  .seasons button { padding:.4rem .6rem; font-size:.875rem; white-space:nowrap }
+  .swatches button { font-size:.875rem }
+  .folder.one { transform:translateY(-56%) } .folder.two { transform:translateY(56%) }
+  .formats div { grid-template-columns:1fr }
+  .sent, .sent tbody, .sent tr, .sent td, .sent th { display:block } .sent thead { display:none }
+  .sent tr { padding:1rem 0; border-bottom:1px solid var(--line) } .sent td, .sent tbody th { border:0; padding:.15rem 0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  html { scroll-behavior:auto }
+  *, *::before, *::after { transition:none !important; animation:none !important }
+  .talking .mouth { transform:scaleY(.9) }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+
+<!-- Artwork, drawn here and used in several places. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="harbour" viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice"><path fill="#17324A" d="M0 0h300v300H0z"/><path fill="#E9793F" d="M0 120h300v60H0z"/><path fill="#F4B860" d="M0 150h300v30H0z"/><circle cx="196" cy="172" r="30" fill="#FFE2A3"/><path fill="#0E2233" d="M0 178h300v122H0z"/><path fill="#F4B860" opacity=".6" d="M168 188h56v4h-56zM176 202h40v4h-40zM182 217h28v4h-28z"/><path fill="#0A1722" d="M78 178l8-92h18l8 92zM82 72h26v12H82zM88 58h14v14H88z"/><path fill="#FFE2A3" d="M88 74h14v8H88z"/><path fill="#FFE2A3" opacity=".3" d="M102 74l198-40v66z"/></symbol>
+  <symbol id="north" viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice"><path fill="#1D2B3A" d="M0 0h300v300H0z"/><circle cx="215" cy="75" r="22" fill="#DCE7EE"/><path fill="#48647B" d="M0 190l70-95 55 70 60-90 115 130v95H0z"/><path fill="#DCE7EE" d="M70 95l22 28-18 8-24-9zM185 75l27 31-22 9-24-11z"/><path fill="#111B25" d="M0 205h300v95H0z"/><path fill="#C23B32" d="M40 188h52v20H40zM97 188h52v20H97zM154 188h50q14 4 16 20h-66z"/><path fill="#FFE6A8" d="M48 193h9v7h-9zM64 193h9v7h-9zM105 193h9v7h-9zM121 193h9v7h-9zM164 193h9v7h-9zM180 193h9v7h-9z"/><path fill="#DCE7EE" d="M0 210h300v3H0z"/></symbol>
+  <symbol id="orchard" viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice"><path fill="#123B36" d="M0 0h300v300H0z"/><path fill="#1C5A4F" d="M0 220q150-50 300 0v80H0z"/><g fill="none" stroke="#BFE8D4" stroke-width="5"><path d="M150 245V150M150 185l-34-32M150 172l36-36"/></g><g fill="#7CC8AE" opacity=".75"><path d="M116 85l34 20v40l-34 20-34-20v-40z"/><path d="M186 70l34 20v40l-34 20-34-20V90z" opacity=".8"/></g><g fill="#F2C14E"><circle cx="112" cy="128" r="9"/><circle cx="188" cy="108" r="9"/><circle cx="150" cy="118" r="9"/></g></symbol>
+  <symbol id="snow" viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice"><path fill="#4A4668" d="M0 0h300v300H0z"/><path fill="#8C7FA3" d="M0 160q90-50 170-10t130-10v160H0z"/><path fill="#EDE7F2" d="M0 215q110-45 300-5v90H0z"/><path fill="#2B2740" d="M120 170h64v52h-64zM112 172l40-34 40 34z"/><path fill="#FFC86B" d="M144 188h16v18h-16z"/><g fill="#fff"><circle cx="50" cy="60" r="4"/><circle cx="110" cy="100" r="3"/><circle cx="210" cy="50" r="4"/><circle cx="250" cy="120" r="3"/><circle cx="85" cy="150" r="3"/><circle cx="165" cy="70" r="3"/><circle cx="235" cy="180" r="4"/></g></symbol>
+  <symbol id="static" viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice"><path fill="#5B1A2E" d="M0 0h300v300H0z"/><g fill="none" stroke="#F08A5D" stroke-width="7"><circle cx="150" cy="135" r="30"/><circle cx="150" cy="135" r="58" opacity=".7"/><circle cx="150" cy="135" r="86" opacity=".45"/><circle cx="150" cy="135" r="114" opacity=".25"/></g><circle cx="150" cy="135" r="13" fill="#F9ED69"/><path fill="#2A0B16" d="M144 148h12l22 152h-56z"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><img src="icon.png" alt="" width="40" height="40">Couchlight <a href="https://github.com/brijeshbhakta30/couchlight">GitHub</a></div>
+    <div class="hero">
+      <h1>Your shows, off the hard drive and onto the shelf.</h1>
+      <p class="lede">Couchlight is a Mac app that turns folders of video files into a library of shows and movies, and plays them.</p>
+      <div class="actions">
+        <!-- Once a release is published, replace the next line with:
+        <a class="button" href="https://github.com/brijeshbhakta30/couchlight/releases/latest">Download for Mac</a> -->
+        <span class="button">Coming soon</span>
+        <a class="button quiet" href="#folders">See how it works</a>
+      </div>
+      <p>Free and open source. Apple Silicon, macOS 14.4 or later.</p>
+    </div>
+    <div class="swatches" role="group" aria-label="Theme" id="themes"></div>
+    <div class="window" role="group" aria-label="A small working copy of the home screen">
+      <div class="bar" aria-hidden="true"><i></i><i></i><i></i>Couchlight</div>
+      <div class="screen" id="screen" tabindex="0" role="region" aria-label="Library"></div>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section class="folders" id="folders">
+  <div class="wrap">
+    <div class="head">
+      <h2>Two folders. One show.</h2>
+      <p class="lede">Seasons often end up in folders of their own. Couchlight reads the names, works out what belongs together, and gives you one show with its seasons in order.</p>
+    </div>
+    <div class="stage" id="stage" data-state="joined">
+      <div class="folder one"><span class="tab">TvSeries.S01</span><ul><li>TvSeries.S01.E01.mkv</li><li>TvSeries.S01.E02.mkv</li><li>TvSeries.S01.E03.mkv</li></ul></div>
+      <div class="folder two"><span class="tab">TvSeries.S02</span><ul><li>TvSeries.S02.E01.mkv</li><li>TvSeries.S02.E02.mkv</li></ul></div>
+      <div class="joined">
+        <span class="art"><svg aria-hidden="true"><use href="#static"/></svg><b>TvSeries</b></span>
+        <div>
+          <h3>TvSeries</h3>
+          <p class="muted">2 seasons</p>
+          <div class="seasons" role="group" aria-label="Season" id="seasons"><button type="button" aria-pressed="true">Season 1</button><button type="button" aria-pressed="false">Season 2</button></div>
+          <ol class="episodes" id="episodes"><li><span>1</span>Episode 1</li><li><span>2</span>Episode 2</li><li><span>3</span>Episode 3</li></ol>
+        </div>
+      </div>
+    </div>
+    <div class="after">
+      <button type="button" class="button" id="sort" hidden>Show the folders</button>
+      <p class="muted">Your video files are never moved, renamed or changed. If a show is sorted wrongly, you can correct it, and your choice stays.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap split">
+    <div>
+      <h2>Subtitles that wait for the actor</h2>
+      <p class="lede">These subtitles are late. Drag the slider until the words arrive with the voice.</p>
+      <p class="muted" style="margin-top:1rem">Couchlight finds subtitle files beside your videos, can search OpenSubtitles for more, and remembers the timing you set.</p>
+    </div>
+    <div>
+      <div class="scene" id="scene">
+        <div class="picture">
+          <svg viewBox="0 0 640 330" aria-hidden="true"><path fill="#1B2A3D" d="M0 0h640v330H0z"/><path fill="#27405A" d="M400 40h170v150H400z"/><path fill="#F2C879" d="M412 52h68v60h-68zM490 52h68v60h-68zM412 120h68v58h-68zM490 120h68v58h-68z" opacity=".85"/><path fill="#8A3B32" d="M130 330q10-105 125-105t125 105z"/><path fill="#C98F6B" d="M230 185h50v55q-25 20-50 0z"/><ellipse cx="255" cy="140" rx="62" ry="74" fill="#DDA57F"/><path fill="#2A1A16" d="M190 140q-8-88 66-88t64 86q-14-46-46-50-52 2-84 52z"/><circle cx="234" cy="138" r="6" fill="#2A1A16"/><circle cx="280" cy="138" r="6" fill="#2A1A16"/><ellipse class="mouth" cx="257" cy="178" rx="17" ry="13" fill="#5A1D1D"/></svg>
+          <p class="words" id="words" aria-hidden="true"><span>I left the light on for you.</span></p>
+        </div>
+        <div class="tracks" aria-hidden="true">
+          <div class="track"><span>Voice</span><i id="voice"></i></div>
+          <div class="track"><span>Subtitle</span><i id="line"></i></div>
+          <div class="head-line"><i id="playhead"></i></div>
+        </div>
+      </div>
+      <div class="controls">
+        <label for="delay">Subtitle timing <output id="timing" for="delay">Not changed</output></label>
+        <input type="range" id="delay" min="-2" max="2" step="0.1" value="0">
+        <div class="ends"><span>Earlier</span><button type="button" id="pause">Pause the scene</button><span>Later</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <h2>Pick up where you left off</h2>
+    <p class="lede">Couchlight keeps your place in every video. Finish an episode and the next one is ready, even when it starts a new season.</p>
+    <ul class="resume">
+      <li class="wide"><span class="art"><svg aria-hidden="true"><use href="#harbour"/></svg><u><i style="width:62%"></i></u></span><strong>Harbour Lights</strong><br><span class="muted">Season 1, episode 4. Stopped at 27:40.</span></li>
+      <li class="wide"><span class="art"><svg aria-hidden="true"><use href="#north"/></svg></span><strong>Northbound</strong><br><span class="muted">Season 2, episode 1. You finished season 1.</span></li>
+      <li class="wide"><span class="art"><svg aria-hidden="true"><use href="#snow"/></svg><u><i style="width:24%"></i></u></span><strong>First Snow</strong><br><span class="muted">Movie. Stopped at 24:10.</span></li>
+    </ul>
+    <p class="muted" style="margin-top:1.75rem">Unplug the drive and your history is kept. It is there again when the drive comes back.</p>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <h2>Plays what you have</h2>
+    <p class="lede">New 4K files and twenty-year-old ones, with nothing else to install.</p>
+    <dl class="formats">
+      <div><dt>Files</dt><dd>MKV, MP4, MOV, AVI, WebM, WMV, MPEG, TS, RMVB</dd></div>
+      <div><dt>Video</dt><dd>H.264, HEVC, AV1, VP8, VP9, MPEG-2, DivX, Xvid, VC-1, Windows Media, RealVideo</dd></div>
+      <div><dt>Picture</dt><dd>Up to 4K, with HDR10 and Dolby Vision</dd></div>
+      <div><dt>Sound</dt><dd>AAC, MP3, Dolby Digital, DTS, Vorbis, Windows Media, RealAudio</dd></div>
+      <div><dt>Subtitles</dt><dd>SRT, ASS, SSA, VTT, SAMI, MicroDVD and tracks inside the video. ASS subtitles show as plain text for now.</dd></div>
+    </dl>
+    <p class="muted" style="margin-top:1.25rem">Copy-protected videos and encrypted discs do not play.</p>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <h2>What you watch stays with you</h2>
+    <p class="lede">There is no Couchlight account and no tracking. Two optional services can add artwork and subtitles. Each is off until you enter your own key.</p>
+    <table class="sent">
+      <thead><tr><th scope="col">Service</th><th scope="col">What it is sent</th><th scope="col">When</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">TMDB</th><td>Titles, years, and season and episode numbers</td><td>To find posters and descriptions</td></tr>
+        <tr><th scope="row">OpenSubtitles</th><td>The same, plus the file’s name, a fingerprint of the file and the language</td><td>Only when you search for subtitles</td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:1.25rem">Nothing else about your library is sent, and neither service sees your folders. Your keys are kept in the Mac’s Keychain.</p>
+  </div>
+</section>
+
+<section style="padding-top:0" id="install">
+  <div class="wrap">
+    <h2>Install it in three steps</h2>
+    <ol class="steps">
+      <li><h3>Drag it to Applications</h3><p class="muted">Open the downloaded file and drag Couchlight to the Applications folder.</p></li>
+      <li><h3>Open it, and expect a warning</h3><p class="muted">macOS stops it the first time, because the app is not notarised by Apple. Close the warning.</p></li>
+      <li><h3>Choose Open Anyway</h3><p class="muted">Go to System Settings, then Privacy &amp; Security. Scroll down and choose Open Anyway. You only do this once for each download.</p></li>
+    </ol>
+    <div class="terminal"><p>Or allow it in Terminal, in place of steps 2 and 3:</p><pre tabindex="0"><code>xattr -dr com.apple.quarantine /Applications/Couchlight.app</code></pre></div>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <p><a href="https://github.com/brijeshbhakta30/couchlight">Couchlight on GitHub</a>. Free under the MIT licence, and built with AetherEngine and FFmpeg (LGPL).</p>
+  <p>Couchlight uses the TMDB API but is not endorsed or certified by <a href="https://www.themoviedb.org">TMDB</a>. The shows and artwork on this page are made up.</p>
+</div></footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+// Themes
+const themes = ["Lamplight", "Midnight", "Aurora", "Velvet", "Blackout", "Paper"];
+for (const name of themes) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.innerHTML = `<i data-theme="${name.toLowerCase()}"></i>${name}`;
+  button.setAttribute("aria-pressed", name === themes[0]);
+  button.onclick = () => {
+    document.documentElement.dataset.theme = name.toLowerCase();
+    for (const other of $("themes").children) other.setAttribute("aria-pressed", other === button);
+    document.querySelector("meta[name=theme-color]").content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  };
+  $("themes").append(button);
+}
+
+// The home screen
+const art = (id) => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+const titles = [
+  { id: "harbour", name: "Harbour Lights", facts: "2 seasons", badge: "1080p", about: "A lighthouse keeper’s daughter comes home to a town that has stopped talking about the sea.", episodes: [["The Last Ferry", 44], ["Low Water", 42], ["Fog Signal", 45], ["What the Tide Left", 43]] },
+  { id: "north", name: "Northbound", facts: "2 seasons", badge: "4K", about: "Six strangers share the slowest train in the country, and one of them is not getting off.", episodes: [["Platform Nine", 51], ["Dining Car", 48], ["Points Failure", 50]] },
+  { id: "orchard", name: "The Glass Orchard", facts: "2012 · 1 h 52 min", badge: "720p", about: "A botanist grows a tree that remembers everyone who has stood beneath it." },
+  { id: "snow", name: "First Snow", facts: "2020 · 1 h 41 min", badge: "4K HDR", about: "Two brothers, one cabin, and the winter they never agreed about." },
+  { id: "static", name: "Salt & Static", facts: "1 season", badge: "480p", about: "A pirate radio crew picks up a broadcast from next Tuesday.", episodes: [["Dead Air", 29], ["Long Wave", 31], ["Tuesday", 30]] },
+];
+function showHome(from) {
+  const cards = (list) => list.map((title) => `<button type="button" class="card" aria-label="${title.name}, ${title.facts}, ${title.badge}" data-title="${titles.indexOf(title)}"><span class="art">${art(title.id)}<em>${title.badge}</em><b>${title.name}</b></span><span class="muted">${title.facts}</span></button>`).join("");
+  $("screen").innerHTML = `<div class="feature">${art("harbour")}<div><strong>Harbour Lights</strong>Season 1, episode 4: What the Tide Left<br><button type="button" class="button" data-title="0">See the episodes</button></div></div>
+    <h3>Recently Added</h3><div class="shelf">${cards(titles)}</div>
+    <h3>TV Shows</h3><div class="shelf">${cards(titles.filter((title) => title.episodes))}</div>`;
+  $("screen").scrollTop = 0;
+  if (from !== undefined) $("screen").querySelector(`[data-title="${from}"]`).focus({ preventScroll: true });
+}
+function showTitle(index) {
+  const title = titles[index];
+  const list = (title.episodes ?? []).map(([name, minutes], number) => `<li><span>${number + 1}</span>${name}<span>${minutes} min</span></li>`).join("");
+  $("screen").innerHTML = `<button type="button" class="button quiet" data-back="${index}">Library</button>
+    <div class="detail"><span class="art">${art(title.id)}<em>${title.badge}</em></span><div><h3>${title.name}</h3><p class="muted">${title.facts}</p><p style="margin:.75rem 0 1.25rem">${title.about}</p><ol class="episodes">${list}</ol></div></div>`;
+  $("screen").scrollTop = 0;
+  $("screen").querySelector("button").focus({ preventScroll: true });
+}
+$("screen").onclick = (event) => {
+  const button = event.target.closest("button");
+  if (button?.dataset.title) showTitle(+button.dataset.title);
+  else if (button?.dataset.back) showHome(+button.dataset.back);
+};
+showHome();
+
+// Folders become shows
+function sort(joined) {
+  $("stage").dataset.state = joined ? "joined" : "apart";
+  $("sort").textContent = joined ? "Show the folders" : "Make them one show";
+}
+$("sort").hidden = false;
+$("sort").onclick = () => sort($("stage").dataset.state === "apart");
+sort(false);
+if (!still.matches) {
+  const seen = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+    seen.disconnect();
+    // Long enough to read the folder names first.
+    setTimeout(() => sort(true), 1400);
+  }, { threshold: 0.7 });
+  seen.observe($("stage"));
+  $("sort").addEventListener("click", () => seen.disconnect());
+}
+const counts = [3, 2];
+[...$("seasons").children].forEach((button, season, all) => {
+  button.onclick = () => {
+    all.forEach((other) => other.setAttribute("aria-pressed", other === button));
+    $("episodes").innerHTML = Array.from({ length: counts[season] }, (_, n) => `<li><span>${n + 1}</span>Episode ${n + 1}</li>`).join("");
+  };
+});
+
+// Subtitle timing. The voice speaks from second 2 to 4 of 7, and the subtitle starts 1.2 seconds late.
+const length = 7, voice = 2, spoken = 2, late = 1.2;
+let time = 0, last = 0, playing = !still.matches, visible = false, frame = 0;
+const start = () => voice + late + +$("delay").value;
+const percent = (seconds) => `${(seconds / length) * 100}%`;
+function draw() {
+  $("line").style.left = percent(start());
+  $("playhead").style.left = percent(time);
+  $("scene").classList.toggle("talking", time >= voice && time < voice + spoken);
+  $("words").classList.toggle("on", time >= start() && time < start() + spoken);
+}
+function tick(now) {
+  time = (time + Math.min(now - last, 100) / 1000) % length;
+  last = now;
+  draw();
+  frame = requestAnimationFrame(tick);
+}
+function run() {
+  cancelAnimationFrame(frame);
+  if (playing && visible) { last = performance.now(); frame = requestAnimationFrame(tick); }
+  else draw();
+  $("scene").classList.toggle("paused", !playing);
+  $("pause").textContent = playing ? "Pause the scene" : "Play the scene";
+}
+$("voice").style.left = percent(voice);
+$("voice").style.width = $("line").style.width = percent(spoken);
+$("delay").oninput = () => {
+  const value = +$("delay").value, good = Math.abs(late + value) < 0.15;
+  const text = value ? `${Math.abs(value).toFixed(1)} s ${value < 0 ? "earlier" : "later"}` : "Not changed";
+  $("timing").textContent = good ? `${text}. In sync.` : text;
+  $("timing").classList.toggle("good", good);
+  $("delay").setAttribute("aria-valuetext", $("timing").textContent);
+  draw();
+};
+$("pause").onclick = () => { playing = !playing; run(); };
+if (still.matches) time = voice + 0.5;
+new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; run(); }).observe($("scene"));
+run();
+</script>
+</body>
+</html>
