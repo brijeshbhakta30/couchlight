@@ -368,3 +368,55 @@ private final class Fixture: @unchecked Sendable {
     ids += show.seasons[0].unnumbered.map(\.rowID)
     #expect(Set(ids).count == ids.count)
 }
+
+@Test func recentAndMissing() async throws {
+    let f = try Fixture()
+    for path in ["Old.mkv", "TvSeries.S00E05.mkv", "TvSeries.S01E02.mkv", "TvSeries.S01E05.mkv"] {
+        try f.write(path)
+    }
+    let past = Date(timeIntervalSince1970: 1000)
+    for file in ["Old.mkv", "TvSeries.S01E02.mkv", "TvSeries.S01E05.mkv", "TvSeries.S00E05.mkv"] {
+        try FileManager.default.setAttributes(
+            [.modificationDate: past], ofItemAtPath: f.root.appending(path: file).path)
+    }
+    try await f.library.addFolder(f.root)
+    try await f.scanAll()
+    #expect(try f.files().allSatisfy { $0.added == 1000 })
+
+    // Added later, though the file itself is just as old.
+    try f.write("New.mkv")
+    try FileManager.default.setAttributes(
+        [.modificationDate: past], ofItemAtPath: f.root.appending(path: "New.mkv").path)
+    try await f.scanAll()
+    let outline = try await f.database.writer.read { try LibraryOutline($0) }
+    #expect(outline.recentlyAdded().first?.name == "New")
+    #expect(outline.recentlyAdded(limit: 2).count == 2)
+
+    let show = try #require(outline.shows.first)
+    #expect(show.seasons.map(\.name) == ["Specials", "Season 1"])
+    #expect(show.seasons.map(\.missingEpisodes) == [[], [1, 3, 4]])
+    #expect(show.firstSeason?.season.number == 1)
+    #expect(outline.firstEpisode(of: show)?.episode.episode.number == 2)
+
+    f.unplug()
+    try await f.scanAll()
+    let offline = try await f.database.writer.read { try LibraryOutline($0) }
+    #expect(offline.firstEpisode(of: offline.shows[0]) == nil)
+}
+
+@Test func upgradesTheFirstDatabase() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".sqlite")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let old = try DatabaseQueue(path: url.path)
+    try LibraryDatabase.migrator.migrate(old, upTo: "1 library")
+    try old.write { db in
+        try db.execute(sql: """
+            INSERT INTO libraryFolder VALUES (1, 'v', 'p', '/p', NULL, 1);
+            INSERT INTO mediaFile (folderID, path, size, modified, detailAttempts, hasDetails)
+            VALUES (1, 'Film.mkv', 5, 1234.5, 0, 0)
+            """)
+    }
+    try old.close()
+    let file = try LibraryDatabase(at: url).writer.read { try MediaFile.fetchOne($0) }
+    #expect(file?.added == 1234.5)
+}

@@ -1,0 +1,208 @@
+import CouchlightCore
+import SwiftUI
+
+/// One show: its seasons and episodes.
+struct ShowView: View {
+    let show: LibraryOutline.Show
+    @State private var library = LibraryModel.shared
+    @State private var navigator = LibraryNavigator.shared
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    header.id("top")
+                    if show.seasons.count > 1 { seasonPicker }
+                    if let season = navigator.season { episodes(of: season) }
+                }
+                .padding([.horizontal, .bottom], HomeLayout.margin)
+                .frame(maxWidth: 1000, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .onChange(of: navigator.selection) { _, selection in
+                guard let selection else { return }
+                withAnimation(reducesMotion ? nil : .easeOut(duration: 0.2)) {
+                    switch selection {
+                    case .play, .season: scroll.scrollTo("top", anchor: .top)
+                    default: scroll.scrollTo(selection, anchor: .center)
+                    }
+                }
+            }
+        }
+        .foregroundStyle(theme.text)
+        .background(theme.background)
+        .onChange(of: grid, initial: true) { navigator.showGrid = grid }
+    }
+
+    /// What the arrow keys move through.
+    private var grid: KeyboardGrid<LibraryNavigator.Item> {
+        var rows: [[LibraryNavigator.Item]] = [[.play]]
+        if show.seasons.count > 1 { rows.append(show.seasons.map { .season($0.id) }) }
+        rows += (navigator.season?.episodes ?? []).map { [.episode($0.id)] }
+        rows += (navigator.season?.unnumbered ?? []).map { [.extra($0.rowID)] }
+        return KeyboardGrid(rows: rows)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button { navigator.goHome() } label: { Label("Library", systemImage: "chevron.left") }
+                .buttonStyle(SurfaceButtonStyle())
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(show.show.title).font(.system(size: 40, weight: .bold, design: .serif))
+                    .accessibilityAddTraits(.isHeader)
+                if let year = show.show.year {
+                    Text(String(year)).font(.title2).foregroundStyle(theme.mutedText)
+                }
+                QualityBadges(quality: show.quality)
+            }
+            playButton
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 10)
+    }
+
+    @ViewBuilder private var playButton: some View {
+        let first = library.outline.firstEpisode(of: show)
+        Button {
+            navigator.clearSelection()
+            navigator.playFirst()
+        } label: {
+            if let first {
+                Label(
+                    first.season.season.number == 0
+                        ? "Play Special \(first.episode.episode.number)"
+                        : "Play S\(first.season.season.number) E\(first.episode.episode.number)",
+                    systemImage: "play.fill")
+            } else {
+                Text("Not connected")
+            }
+        }
+        .buttonStyle(AccentButtonStyle())
+        .disabled(first == nil)
+        .selectionOutline(navigator.selection == .play)
+    }
+
+    private var seasonPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(show.seasons) { season in
+                    let isShown = season.id == navigator.season?.id
+                    Button(season.name) {
+                        navigator.clearSelection()
+                        navigator.choose(season)
+                    }
+                    .buttonStyle(SurfaceButtonStyle(isOn: isShown))
+                    .selectionOutline(navigator.selection == .season(season.id), cornerRadius: 8)
+                    .accessibilityAddTraits(isShown ? .isSelected : [])
+                }
+            }
+            .padding(8)
+        }
+        .padding(-8)
+    }
+
+    @ViewBuilder private func episodes(of season: LibraryOutline.Season) -> some View {
+        ForEach(season.episodes) { episode in
+            VideoRow(
+                item: .episode(episode.id), number: episode.episode.number,
+                title: episode.episode.title ?? "Episode \(episode.episode.number)",
+                files: episode.files)
+        }
+        if !season.missingEpisodes.isEmpty {
+            Text("Not in your library: \(Self.ranges(season.missingEpisodes))")
+                .font(.callout).foregroundStyle(theme.mutedText)
+                .padding(.top, 4)
+        }
+        if !season.unnumbered.isEmpty {
+            Text("More from this season").font(.headline).padding(.top, 12)
+            ForEach(season.unnumbered, id: \.rowID) { file in
+                VideoRow(
+                    item: .extra(file.rowID), number: nil,
+                    title: (file.name as NSString).deletingPathExtension, files: [file])
+            }
+        }
+    }
+
+    /// Such as "episodes 2, 5–9".
+    static func ranges(_ numbers: [Int]) -> String {
+        var ranges: [ClosedRange<Int>] = []
+        for number in numbers {
+            if let last = ranges.last, last.upperBound + 1 == number {
+                ranges[ranges.count - 1] = last.lowerBound...number
+            } else {
+                ranges.append(number...number)
+            }
+        }
+        let list = ranges.map { $0.count == 1 ? "\($0.lowerBound)" : "\($0.lowerBound)–\($0.upperBound)" }
+        return (numbers.count == 1 ? "episode " : "episodes ") + list.joined(separator: ", ")
+    }
+}
+
+/// An episode, or another video from the season.
+private struct VideoRow: View {
+    let item: LibraryNavigator.Item
+    let number: Int?
+    let title: String
+    let files: [MediaFile]
+    @State private var isHovered = false
+    @State private var navigator = LibraryNavigator.shared
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let isAvailable = files.contains(where: LibraryModel.shared.outline.isAvailable)
+        Button {
+            navigator.clearSelection()
+            LibraryModel.shared.playBest(of: files)
+        } label: {
+            HStack(spacing: 16) {
+                still
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(number.map { "\($0). \(title)" } ?? title).font(.headline).lineLimit(2)
+                    Text(isAvailable ? details : "Not connected")
+                        .font(.callout).foregroundStyle(theme.mutedText)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(isHovered ? theme.surface : .clear, in: .rect(cornerRadius: 12))
+            .opacity(isAvailable ? 1 : 0.5)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .overlay {
+            if navigator.selection == item {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(theme.accent, lineWidth: 3)
+            }
+        }
+        .contextMenu { FileMenu(files: files) }
+        .id(item)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(number.map { "Episode \($0), \(title)" } ?? title)
+        .accessibilityValue(
+            ([isAvailable ? details : "Not connected"] + (files.first?.quality.badges ?? []))
+                .joined(separator: ", "))
+        .accessibilityAddTraits(navigator.selection == item ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var still: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(theme.surface)
+            .overlay {
+                Image(systemName: isHovered ? "play.fill" : "film")
+                    .font(.title2)
+                    .foregroundStyle(isHovered ? theme.accent : theme.mutedText.opacity(0.6))
+            }
+            .overlay(alignment: .topTrailing) { QualityBadges(quality: files.first?.quality).padding(6) }
+            .frame(width: 176, height: 99)
+    }
+
+    private var details: String {
+        var parts: [String] = []
+        if let duration = files.first?.duration, duration > 0 { parts.append(TitleCard.length(duration)) }
+        if files.count > 1 { parts.append("\(files.count) versions") }
+        return parts.joined(separator: " · ")
+    }
+}

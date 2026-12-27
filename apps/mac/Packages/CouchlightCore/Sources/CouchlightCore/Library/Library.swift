@@ -246,12 +246,19 @@ public actor Library {
         try writer.write { db in
             // It may have been removed from the library during the scan.
             guard var folder = try LibraryFolder.fetchOne(db, key: folder.id) else { return }
+            let isFirstScan = folder.lastScanned == nil
             folder.isAvailable = true
             folder.lastPath = root.path
             folder.lastScanned = .now
             try folder.update(db)
             try MediaFile.deleteAll(db, keys: missing.compactMap(\.id))
-            for var file in changes { try file.save(db) }
+            for var file in changes {
+                // Everything is new in a new folder, so the files' own dates say more there.
+                if file.id == nil {
+                    file.added = isFirstScan ? file.modified : Date.now.timeIntervalSince1970
+                }
+                try file.save(db)
+            }
             if !changes.isEmpty || !missing.isEmpty { try LibrarySync.run(db) }
         }
     }

@@ -39,7 +39,7 @@ apps/mac/build/Build/Products/Debug/Couchlight.app/Contents/MacOS/Couchlight \
   --check --seconds=5 --window --file=test-videos/hevc-4k-hdr10.mp4
 ```
 
-Check scanning with `--database=/tmp/test.sqlite --library=folder` in place of `--check`. The separate database keeps tests out of the real library. `LibraryCheck.swift` lists the options.
+Check scanning with `--database=/tmp/test.sqlite --library=folder` in place of `--check`. The separate database keeps tests out of the real library. Add `--screens=folder` to go through the screens by keyboard and save pictures of them. `LibraryCheck.swift` lists the options.
 
 Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck.swift` lists the other options.
 
@@ -54,6 +54,9 @@ Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck
 - Keyboard shortcuts are VLC's Mac defaults, plus plain arrows and M. They replace the key table in `PLAN.md`. Add or change them only in `PlayerCommand.swift`: the menus, key handling and shortcut list are all built from it.
 - The database is in `CouchlightCore/Storage`. Never change a released migration, add another. Show and movie rows are rebuilt from the files after each scan by `LibrarySync`, so anything that must survive belongs in its own table, keyed by fingerprint or grouping key.
 - A file's availability is its folder's `isAvailable`. Never delete file rows when a folder cannot be read or looks empty.
+- There is one window. `RootView` shows the player over the library while `PlayerModel.hasVideo`. Every key press goes through `PlayerInput`: to the player's commands while a video is open, otherwise to `LibraryNavigator`.
+- A screen in the library gives the navigator a `KeyboardGrid` of what it shows, so the arrow keys and the layout cannot disagree.
+- Colours come only from `Theme`, through `@Environment(\.theme)`. The player is always black.
 - Quality badges come from the file itself. The filename counts only until it has been read. See `VideoQuality`.
 - Keep one `AetherEngine` for the app's lifetime. Once a video has ended it must be loaded again. `PlayerModel` handles this.
 - Work on one milestone at a time (section 12). At the end, run the tests, report what works and what does not, give steps to check by hand, then stop for approval.

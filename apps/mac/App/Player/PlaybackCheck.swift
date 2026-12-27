@@ -228,7 +228,7 @@
         }
 
         /// Goes through the app's normal event handling, as a real key press does.
-        private static func press(
+        static func press(
             _ characters: String, _ modifiers: NSEvent.ModifierFlags = [], code: UInt16 = 0
         ) {
             guard

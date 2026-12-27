@@ -6,7 +6,7 @@ struct CouchlightApp: App {
 
     var body: some Scene {
         Window(AppInfo.displayName, id: PlayerWindow.identifier) {
-            PlayerView()
+            RootView()
                 #if DEBUG
                     .task { await PlaybackCheck.runIfRequested() }
                     .task { await LibraryCheck.runIfRequested() }
@@ -14,10 +14,6 @@ struct CouchlightApp: App {
         }
         .defaultSize(width: 1100, height: 680)
         .commands { PlayerMenus(player: .shared) }
-
-        Window("Library", id: LibraryView.windowID) { LibraryView() }
-            .defaultSize(width: 720, height: 620)
-            .keyboardShortcut("l")
     }
 }
 

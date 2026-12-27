@@ -14,7 +14,7 @@ public struct LibraryDatabase: Sendable {
     }
 
     /// Never change a migration that has been released. Add another one.
-    private static var migrator: DatabaseMigrator {
+    static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("1 library") { db in
             try db.create(table: "libraryFolder") { t in
@@ -81,6 +81,12 @@ public struct LibraryDatabase: Sendable {
                 t.column("isWatched", .boolean).notNull()
                 t.column("lastPlayed", .datetime).notNull()
             }
+        }
+        migrator.registerMigration("2 added") { db in
+            try db.alter(table: "mediaFile") { t in
+                t.add(column: "added", .double).notNull().defaults(to: 0)
+            }
+            try db.execute(sql: "UPDATE mediaFile SET added = modified")
         }
         return migrator
     }

@@ -10,7 +10,7 @@ enum PlayerWindow {
         NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(identifier) == true }
     }
 
-    /// Set by the player view, because only SwiftUI can open a window that was closed.
+    /// Set by the root view, because only SwiftUI can open a window that was closed.
     static var openWindow: () -> Void = {}
 
     /// Opens the window if it was closed, and brings it to the front.
@@ -19,7 +19,7 @@ enum PlayerWindow {
         current?.makeKeyAndOrderFront(nil)
     }
 
-    /// Stops the video when its window closes. The app can keep running with the Library open.
+    /// Stops the video when its window closes. macOS can keep the app running for a while.
     static func stopWhenClosed() {
         NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: nil, queue: .main

@@ -11,6 +11,11 @@ public struct LibraryOutline: Equatable, Sendable {
         public var quality: VideoQuality? {
             VideoQuality.common(to: seasons.flatMap(\.episodes).compactMap { $0.files.first?.quality })
         }
+        public var files: [MediaFile] {
+            seasons.flatMap { $0.episodes.flatMap(\.files) + $0.unnumbered }
+        }
+        /// The season to open the page on: the first that is not specials.
+        public var firstSeason: Season? { seasons.first { $0.season.number > 0 } ?? seasons.first }
     }
 
     public struct Season: Identifiable, Equatable, Sendable {
@@ -18,6 +23,13 @@ public struct LibraryOutline: Equatable, Sendable {
         public let episodes: [Episode]
         public let unnumbered: [MediaFile]
         public var id: String { "season \(season.id ?? 0)" }
+        public var name: String { season.number == 0 ? "Specials" : "Season \(season.number)" }
+        /// Gaps in the numbering. Specials rarely start at 1, so theirs mean nothing.
+        public var missingEpisodes: [Int] {
+            let numbers = Set(episodes.map(\.episode.number))
+            guard season.number > 0, let last = numbers.max(), last > 0 else { return [] }
+            return (1...last).filter { !numbers.contains($0) }
+        }
     }
 
     /// In both of these the files are versions of the same video, best first.
@@ -39,6 +51,69 @@ public struct LibraryOutline: Equatable, Sendable {
     public var fileCount = 0
     /// Files whose length and quality have not been read yet.
     public var unreadCount = 0
+
+    /// Something on the home screen.
+    public enum Title: Identifiable, Equatable, Sendable {
+        case show(Show)
+        case movie(Movie)
+
+        public var id: String {
+            switch self {
+            case .show(let show): show.id
+            case .movie(let movie): movie.id
+            }
+        }
+        public var name: String {
+            switch self {
+            case .show(let show): show.show.title
+            case .movie(let movie): movie.movie.title
+            }
+        }
+        public var year: Int? {
+            switch self {
+            case .show(let show): show.show.year
+            case .movie(let movie): movie.movie.year
+            }
+        }
+        public var quality: VideoQuality? {
+            switch self {
+            case .show(let show): show.quality
+            case .movie(let movie): movie.files.first?.quality
+            }
+        }
+        public var files: [MediaFile] {
+            switch self {
+            case .show(let show): show.files
+            case .movie(let movie): movie.files
+            }
+        }
+    }
+
+    public func recentlyAdded(limit: Int = 20) -> [Title] {
+        var titles: [Title] = shows.map { .show($0) }
+        titles += movies.map { .movie($0) }
+        var dated: [(title: Title, added: Double)] = titles.map { title in
+            (title, title.files.map(\.added).max() ?? 0)
+        }
+        dated.sort { a, b in a.added != b.added ? a.added > b.added : a.title.id < b.title.id }
+        return dated.prefix(limit).map(\.title)
+    }
+
+    /// Whether the file's drive is connected.
+    public func isAvailable(_ file: MediaFile) -> Bool {
+        folders.contains { $0.id == file.folderID && $0.isAvailable }
+    }
+
+    /// Where Play starts: the first episode that can be played, leaving specials for last.
+    public func firstEpisode(of show: Show) -> (season: Season, episode: Episode)? {
+        let seasons = show.seasons.filter { $0.season.number > 0 } + show.seasons.filter { $0.season.number == 0 }
+        for season in seasons {
+            if let episode = season.episodes.first(where: { $0.files.first.map(isAvailable) == true }) {
+                return (season, episode)
+            }
+        }
+        return nil
+    }
 
     public init() {}
 

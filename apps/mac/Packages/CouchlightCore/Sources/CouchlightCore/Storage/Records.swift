@@ -36,6 +36,8 @@ public struct MediaFile: Codable, Identifiable, Equatable, Sendable {
     public var movieID: Int64?
     /// Set for a file that belongs to a season but has no episode number.
     public var seasonID: Int64?
+    /// When it joined the library, in seconds since 1970.
+    public var added = 0.0
 
     public var name: String { (path as NSString).lastPathComponent }
 
