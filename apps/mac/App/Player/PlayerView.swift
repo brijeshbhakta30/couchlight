@@ -1,70 +1,186 @@
 import AetherEngine
+import CouchlightCore
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// The bare playback test window from Milestone 1. The full player replaces it in Milestone 7.
+/// The player: the video, its subtitles, and controls that fade out while it plays.
 struct PlayerView: View {
     @State private var player = PlayerModel.shared
-    @State private var isChoosingFile = false
+    @State private var isPointerActive = true
+    @State private var isOverControls = false
+    @State private var isMenuOpen = false
+    @State private var hideTimer: Task<Void, Never>?
+    @State private var typedTime = ""
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            video
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.black)
-                .overlay { SubtitleOverlay(model: player.subtitles) }
-                .overlay { message }
-            controls
+        ZStack(alignment: .bottom) {
+            VideoStage(player: player, coveredHeight: player.hasVideo && showsControls ? 80 : 0)
+                .contentShape(.rect)
+                .onTapGesture(count: 2) { PlayerWindow.toggleFullScreen() }
+            if player.hasVideo {
+                PlayerControls(player: player)
+                    .onHover { isOverControls = $0 }
+                    .opacity(showsControls ? 1 : 0)
+                    // Keep hidden controls out of the way of clicks, but not of VoiceOver.
+                    .allowsHitTesting(showsControls)
+                    .animation(reducesMotion ? nil : .easeOut(duration: 0.2), value: showsControls)
+            }
         }
-        .frame(minWidth: 640, minHeight: 400)
-        .focusable()
-        .focusEffectDisabled()
-        .onKeyPress(.space) { player.togglePause(); return .handled }
-        .onKeyPress(.leftArrow) { player.skip(by: -10); return .handled }
-        .onKeyPress(.rightArrow) { player.skip(by: 10); return .handled }
-        .onKeyPress("c") { player.nextSubtitleTrack(); return .handled }
-        .onKeyPress("m") { player.toggleMute(); return .handled }
-        .onKeyPress("f") { NSApp.keyWindow?.toggleFullScreen(nil); return .handled }
+        .overlay { message }
+        .overlay(alignment: .topTrailing) { notice }
+        .frame(minWidth: 760, minHeight: 420)
+        .background(.black)
+        .navigationTitle(player.fileName ?? AppInfo.displayName)
+        .onContinuousHover { phase in
+            switch phase {
+            case .active: pointerMoved()
+            case .ended: isPointerActive = false
+            }
+        }
+        // Start counting when the video does, in case the pointer never moves.
+        .onChange(of: player.isPlaying) { pointerMoved() }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) {
+            _ in isMenuOpen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in
+            isMenuOpen = false
+            pointerMoved()
+        }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }
             player.open(url)
             return true
         }
-        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.item]) { result in
-            if case .success(let url) = result { player.open(url) }
+        .alert("Jump to Time", isPresented: isShowing(.jumpToTime)) {
+            TextField("1:02:03", text: $typedTime)
+            Button("Jump") {
+                if let time = Timecode.parse(typedTime) {
+                    player.seek(to: time, exact: true)
+                } else {
+                    player.show("Type a time such as 1:30")
+                }
+                typedTime = ""
+            }
+            Button("Cancel", role: .cancel) { typedTime = "" }
+        } message: {
+            Text("Type a time such as 1:30 or 1:02:03.")
+        }
+        .sheet(isPresented: isShowing(.shortcuts)) { ShortcutList() }
+    }
+
+    private var showsControls: Bool {
+        !player.isPlaying || isPointerActive || isOverControls || isMenuOpen
+    }
+
+    private func pointerMoved() {
+        isPointerActive = true
+        hideTimer?.cancel()
+        hideTimer = Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            isPointerActive = false
+            if !showsControls { NSCursor.setHiddenUntilMouseMoves(true) }
         }
     }
 
-    @ViewBuilder private var video: some View {
-        if let engine = player.engine { AetherPlayerSurface(engine: engine) } else { Color.black }
+    private func isShowing(_ dialog: PlayerModel.Dialog) -> Binding<Bool> {
+        Binding(
+            get: { player.dialog == dialog },
+            set: { if !$0, player.dialog == dialog { player.dialog = nil } })
     }
 
     @ViewBuilder private var message: some View {
         if let error = player.errorMessage {
             Text(error).padding().background(.regularMaterial, in: .rect(cornerRadius: 8))
-        } else if player.fileName == nil {
-            Button("Open a video") { isChoosingFile = true }.controlSize(.large)
+        } else if !player.hasVideo {
+            VStack(spacing: 12) {
+                Button("Open a video") { PlayerWindow.chooseVideo() }.controlSize(.large)
+                Text("Or drop one here").foregroundStyle(.secondary)
+            }
+            .environment(\.colorScheme, .dark)
+        } else if player.state == .loading {
+            ProgressView().environment(\.colorScheme, .dark)
         }
     }
 
-    private var controls: some View {
-        HStack(spacing: 12) {
-            Button("Open…") { isChoosingFile = true }.keyboardShortcut("o")
-            Button(player.isPlaying ? "Pause" : "Play") { player.togglePause() }
-                .disabled(player.fileName == nil)
-            Text(Self.time(player.position)).monospacedDigit()
-            Slider(
-                value: Binding(get: { player.position }, set: { player.seek(to: $0) }),
-                in: 0...max(player.duration, 1)
-            )
-            .accessibilityLabel("Position")
-            Text(Self.time(player.duration)).monospacedDigit()
-            Button("Subtitles: \(player.subtitleTrackName ?? "off")") { player.nextSubtitleTrack() }
+    @ViewBuilder private var notice: some View {
+        if let text = player.notice {
+            Text(text)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.6), in: .rect(cornerRadius: 8))
+                .padding(20)
+                .allowsHitTesting(false)
         }
-        .padding(10)
+    }
+}
+
+/// The picture and its subtitles, fitted, cropped or zoomed into the window.
+private struct VideoStage: View {
+    let player: PlayerModel
+    /// The height of the controls, while they show.
+    let coveredHeight: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            let layout = PictureLayout(
+                video: player.subtitles.displaySize, window: geometry.size, shape: player.shape,
+                zoom: player.zoom)
+            ZStack {
+                Color.black
+                if let engine = player.engine {
+                    AetherPlayerSurface(engine: engine)
+                        .frame(width: layout.picture.width, height: layout.picture.height)
+                        // A plain clip. A mask could cost HDR and battery life.
+                        .frame(width: layout.visible.width, height: layout.visible.height)
+                        .clipped()
+                        .position(x: layout.visible.midX, y: layout.visible.midY)
+                        .onChange(of: isStretched, initial: true) {
+                            engine.videoGravity = isStretched ? .resize : .resizeAspect
+                        }
+                }
+                SubtitleOverlay(
+                    model: player.subtitles, layout: layout,
+                    lift: max(0, layout.visible.maxY - (geometry.size.height - coveredHeight)))
+            }
+        }
+        .clipped()
     }
 
-    private static func time(_ seconds: Double) -> String {
-        Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))
+    private var isStretched: Bool {
+        if case .stretched = player.shape { true } else { false }
+    }
+}
+
+/// Every shortcut, from the same table that handles the keys.
+private struct ShortcutList: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            List {
+                ForEach(PlayerCommand.sections, id: \.title) { section in
+                    Section(section.title) {
+                        ForEach(section.commands.filter { !$0.shortcuts.isEmpty }) { command in
+                            row(command.title, command.keys.joined(separator: "  or  "))
+                        }
+                    }
+                }
+                Section("Mouse and trackpad") {
+                    row("Volume", "Scroll up or down")
+                    row("Seek", "Scroll sideways")
+                    row("Subtitle size", "⌘ and scroll")
+                    row("Full screen", "Double-click")
+                }
+            }
+            Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).padding()
+        }
+        .frame(width: 460, height: 560)
+    }
+
+    private func row(_ title: String, _ keys: String) -> some View {
+        LabeledContent(title) { Text(keys).monospaced() }
     }
 }
