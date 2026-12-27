@@ -16,7 +16,12 @@
     enum LibraryCheck {
         private static var model: LibraryModel { .shared }
 
+        /// The window can be opened again, which would start a second check.
+        private static var hasStarted = false
+
         static func runIfRequested() async {
+            guard !hasStarted else { return }
+            hasStarted = true
             guard let folder = value(of: "--library"), value(of: "--database") != nil else { return }
             setvbuf(stdout, nil, _IOLBF, 0)
             NSApp.activate(ignoringOtherApps: true)
@@ -76,7 +81,29 @@
             model.play(file)
             await waitUntil { player.position > 0.5 }
             print("plays \(player.fileName ?? "nothing"): \(player.isPlaying)")
-            print("player window in front: \(NSApp.keyWindow === PlayerWindow.current)")
+            print("player window in front: \(isPlayerInFront) active=\(NSApp.isActive)")
+
+            // Closing the player must silence it, though the Library window keeps the app running.
+            PlayerWindow.current?.performClose(nil)
+            try? await Task.sleep(for: .seconds(1))
+            let isSilent = player.engine?.state == .idle && player.engine?.currentAVPlayer?.rate ?? 0 == 0
+            print("stops when closed: \(isSilent && !player.hasVideo)")
+            model.play(file)
+            await waitUntil { player.position > 0.5 }
+            try? await Task.sleep(for: .milliseconds(500))
+            print("plays again: \(player.isPlaying), window in front: \(isPlayerInFront),"
+                + " picture: \(player.engine?.hasFirstFrameReadyForDisplay == true)")
+            // Closed while still loading.
+            model.play(file)
+            await waitUntil { player.state == .loading }
+            PlayerWindow.current?.performClose(nil)
+            try? await Task.sleep(for: .seconds(2))
+            print("stops when closed while loading: \(player.engine?.state == .idle)")
+        }
+
+        /// By order, because no window is the key one while another app is in use.
+        private static var isPlayerInFront: Bool {
+            NSApp.orderedWindows.first { $0.isVisible } === PlayerWindow.current
         }
 
         private static var summary: String {

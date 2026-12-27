@@ -26,7 +26,12 @@
     enum PlaybackCheck {
         private static var player: PlayerModel { .shared }
 
+        /// The window can be opened again, which would start a second check.
+        private static var hasStarted = false
+
         static func runIfRequested() async {
+            guard !hasStarted else { return }
+            hasStarted = true
             guard has("--check"), let engine = player.engine else { return }
             setvbuf(stdout, nil, _IOLBF, 0)
             if has("--log") { EngineLog.handler = { print("  engine: \($0)") } }
