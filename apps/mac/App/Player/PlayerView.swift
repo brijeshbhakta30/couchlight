@@ -31,6 +31,7 @@ struct PlayerView: View {
         .overlay(alignment: .topTrailing) { notice }
         .frame(minWidth: 760, minHeight: 420)
         .background(.black)
+        .onAppear { PlayerWindow.openWindow = { openWindow(id: PlayerWindow.identifier) } }
         .navigationTitle(player.fileName ?? AppInfo.displayName)
         .onContinuousHover { phase in
             switch phase {

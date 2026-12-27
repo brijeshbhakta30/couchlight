@@ -24,6 +24,7 @@ struct CouchlightApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         PlayerInput.start()
+        PlayerWindow.stopWhenClosed()
         LibraryModel.shared.start()
     }
 

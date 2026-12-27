@@ -111,6 +111,7 @@ final class PlayerModel {
     func open(_ url: URL) {
         if SubtitleFile.isSubtitle(url) { return addSubtitles(url) }
         guard engine != nil else { return }
+        PlayerWindow.show()
         self.url = url
         errorMessage = nil
         subtitleFiles = []

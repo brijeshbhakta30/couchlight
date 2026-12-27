@@ -186,7 +186,6 @@ final class LibraryModel {
         Task {
             if let url = try? await library.url(ofFile: id) {
                 PlayerModel.shared.open(url)
-                PlayerWindow.current?.makeKeyAndOrderFront(nil)
             } else {
                 message = "“\(file.name)” is not available. Connect its drive and try again."
             }
