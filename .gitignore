@@ -33,3 +33,6 @@ DerivedData/
 *.avi
 *.wmv
 *.webm
+
+# Downloaded sample videos for manual playback tests
+test-videos/
