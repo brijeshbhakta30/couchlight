@@ -154,6 +154,7 @@ span.button { background:none; color:var(--text); box-shadow:inset 0 0 0 1.5px v
 .steps li { counter-increment:step } .steps li::before { content:counter(step); display:block; font:600 2.5rem/1 var(--serif); color:var(--accent); margin-bottom:.75rem }
 .steps h3 { font-size:1.1875rem; margin-bottom:.35rem }
 .terminal { margin-top:2.5rem; background:var(--surface); border-radius:12px; padding:1.25rem 1.5rem }
+.terminal + .terminal { margin-top:1rem }
 .terminal pre { margin:.6rem 0 0; overflow-x:auto; padding-bottom:.25rem }
 footer { border-top:1px solid var(--line); padding-block:2.5rem 3.5rem; color:var(--muted); font-size:.9375rem }
 footer p + p { margin-top:.75rem } footer p { max-width:44rem }
@@ -318,6 +319,7 @@ footer p + p { margin-top:.75rem } footer p { max-width:44rem }
       <li><h3>Open it, and expect a warning</h3><p class="muted">macOS stops it the first time, because the app is not notarised by Apple. Close the warning.</p></li>
       <li><h3>Choose Open Anyway</h3><p class="muted">Go to System Settings, then Privacy &amp; Security. Scroll down and choose Open Anyway. You only do this once for each download.</p></li>
     </ol>
+    <div class="terminal"><p>With <a href="https://brew.sh">Homebrew</a>, this replaces step 1. macOS still asks the first time, but not again when you update with <code>brew upgrade</code>.</p><pre tabindex="0"><code>brew install --cask brijeshbhakta30/tap/couchlight</code></pre></div>
     <div class="terminal"><p>Or allow it in Terminal, in place of steps 2 and 3:</p><pre tabindex="0"><code>xattr -dr com.apple.quarantine /Applications/Couchlight.app</code></pre></div>
   </div>
 </section>

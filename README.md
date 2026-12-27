@@ -30,6 +30,12 @@ Or allow it in Terminal, in place of steps 2 and 3:
 xattr -dr com.apple.quarantine /Applications/Couchlight.app
 ```
 
+With [Homebrew](https://brew.sh), this replaces step 1. Steps 2 and 3 are still needed the first time, but not when you update with `brew upgrade`:
+
+```sh
+brew install --cask brijeshbhakta30/tap/couchlight
+```
+
 ## Optional keys
 
 Two extras need a free key of your own. Enter it in **Settings**; it is kept in your Mac's Keychain.
@@ -76,6 +82,7 @@ Releases are signed with a certificate named **Couchlight**. In GitHub it is kep
 1. Check that the tests passed on `main`. The release does not run them again.
 2. Push a version tag from `main`, such as `git tag v0.2.0 && git push origin v0.2.0`.
 3. GitHub builds, signs and launches the app, then **publishes** it as the latest release.
+4. The [Homebrew tap](https://github.com/brijeshbhakta30/homebrew-tap) picks it up within a day. To update it straight away, run its **Update** workflow.
 
 To try the build on your own Mac without a certificate:
 
