@@ -97,7 +97,10 @@
             }
             if has("--window") { await checkWindow() }
             await checkControls(engine)
-            if has("--keys") { await checkKeys() }
+            if has("--keys") {
+                await checkClicks()
+                await checkKeys()
+            }
             if let hold = values(of: "--hold").first.flatMap(Double.init) {
                 try? await Task.sleep(for: .seconds(hold))
                 if let folder = values(of: "--screenshots").first, let window {
@@ -226,6 +229,41 @@
         private static func expect(_ name: String, _ condition: () -> Bool) async {
             let worked = await waitUntil(seconds: 4, condition)
             print("  key \(name): \(worked ? "ok" : "FAILED at \(player.position)")")
+        }
+
+        /// Clicks beside the middle of the picture, away from the controls.
+        private static func click(count: Int = 1) {
+            guard let window, let size = window.contentView?.bounds.size else { return }
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: NSPoint(x: size.width * 0.6, y: size.height * 0.6),
+                        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                        clickCount: count, pressure: 1)
+                else { return }
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+
+        private static func checkClicks() async {
+            guard player.isPlaying else { return print("  clicks not checked, nothing is playing") }
+            click()
+            await expect("click pauses") { player.state == .paused }
+            click()
+            await expect("click plays") { player.isPlaying }
+            // Quickly, then slowly enough for the first click to have paused.
+            for gap in [80, 350] {
+                click()
+                try? await Task.sleep(for: .milliseconds(gap))
+                click(count: 2)
+                await expect("double-click after \(gap) ms enters full screen") { PlayerWindow.isFullScreen }
+                try? await Task.sleep(for: .seconds(1))
+                await expect("and keeps playing") { player.isPlaying }
+                PlayerWindow.toggleFullScreen()
+                await expect("full screen ends") { !PlayerWindow.isFullScreen }
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
 
         /// Goes through the app's normal event handling, as a real key press does.

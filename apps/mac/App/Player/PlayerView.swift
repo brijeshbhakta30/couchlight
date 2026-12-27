@@ -10,13 +10,15 @@ struct PlayerView: View {
     @State private var isMenuOpen = false
     @State private var hideTimer: Task<Void, Never>?
     @State private var typedTime = ""
+    /// A click that may still turn out to be the first half of a double-click.
+    @State private var pendingClick: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         ZStack(alignment: .bottom) {
             VideoStage(player: player, coveredHeight: player.hasVideo && showsControls ? 80 : 0)
                 .contentShape(.rect)
-                .onTapGesture(count: 2) { PlayerWindow.toggleFullScreen() }
+                .onTapGesture { clicked() }
             if player.hasVideo {
                 PlayerControls(player: player)
                     .onHover { isOverControls = $0 }
@@ -64,6 +66,23 @@ struct PlayerView: View {
 
     private var showsControls: Bool {
         !player.isPlaying || isPointerActive || isOverControls || isMenuOpen
+    }
+
+    /// One click pauses or plays, two switch full screen. Waiting for the whole double-click time
+    /// would make pausing feel slow, so a slow second click undoes the first one instead.
+    private func clicked() {
+        guard NSApp.currentEvent?.clickCount ?? 1 < 2 else {
+            if let pendingClick { pendingClick.cancel() } else { player.togglePause() }
+            pendingClick = nil
+            return PlayerWindow.toggleFullScreen()
+        }
+        pendingClick?.cancel()
+        pendingClick = Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            pendingClick = nil
+            if player.hasVideo { player.togglePause() }
+        }
     }
 
     private func pointerMoved() {
@@ -176,6 +195,7 @@ private struct ShortcutList: View {
                     }
                 }
                 Section("Mouse and trackpad") {
+                    row("Play or pause", "Click")
                     row("Volume", "Scroll up or down")
                     row("Seek", "Scroll sideways")
                     row("Subtitle size", "⌘ and scroll")
