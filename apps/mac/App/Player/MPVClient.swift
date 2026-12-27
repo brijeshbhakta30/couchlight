@@ -23,7 +23,7 @@ enum MPVEvent: Sendable {
 /// `number(_:)` getters block, and they must be called from a background thread.
 ///
 /// `@unchecked Sendable`: libmpv handles may be used from any thread, `isShutDown` is protected
-/// by a lock, and `isRefreshingSize` is only used on `eventQueue`.
+/// by a lock, and `sizeRefresh` is only used on `eventQueue`.
 final class MPVClient: @unchecked Sendable {
     private static let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Couchlight", category: "mpv")
@@ -32,8 +32,15 @@ final class MPVClient: @unchecked Sendable {
     private let eventQueue = DispatchQueue(label: "mpv.events", qos: .userInitiated)
     private let onEvent: @Sendable (MPVEvent) -> Void
     private let isShutDown = OSAllocatedUnfairLock(initialState: false)
-    /// True between asking mpv to re-read the layer size and its reply. Used on `eventQueue` only.
-    private var isRefreshingSize = false
+    /// Used on `eventQueue` only.
+    private var sizeRefresh = SizeRefresh()
+
+    private struct SizeRefresh {
+        var isRunning = false
+        var target = CGSize.zero
+        var attemptsLeft = 0
+        var croppedRows = 0
+    }
 
     /// - Parameter windowID: address of the `CAMetalLayer` to draw into. The layer must outlive
     ///   this client.
@@ -111,20 +118,58 @@ final class MPVClient: @unchecked Sendable {
         return Self.image(from: result)
     }
 
-    /// Makes mpv draw at the layer's current size. Call it after `drawableSize` changes.
+    /// Makes mpv draw at `size`, in pixels. Call it after the layer's `drawableSize` changes.
     ///
     /// MPVKit's Metal output never reports a resize, so mpv would keep the old size until the
-    /// next file. It does re-read the size when the picture's crop changes, so this crops one
-    /// row, then removes the crop as soon as mpv confirms with a "video reconfig" event.
-    /// Removing it reads the size again, so calls made in between can be ignored.
-    func refreshSurfaceSize() {
+    /// next file. It does re-read the size when the picture's crop changes, so this crops a row
+    /// or two until mpv reports the new size, then removes the crop.
+    func refreshSurfaceSize(to size: CGSize) {
         eventQueue.async { [self] in
-            guard !isRefreshingSize, let width = number("video-params/w"),
-                let height = number("video-params/h"), height > 1
-            else { return }
-            isRefreshingSize = true
-            command("set", "video-crop", "\(Int(width))x\(Int(height) - 1)+0+0")
+            sizeRefresh.target = size
+            sizeRefresh.attemptsLeft = 8
+            guard !sizeRefresh.isRunning else { return }
+            sizeRefresh.isRunning = true
+            attemptSizeRefresh()
         }
+    }
+
+    /// Runs on `eventQueue`.
+    private func attemptSizeRefresh() {
+        guard sizeRefresh.attemptsLeft > 0, let width = number("video-params/w"),
+            let height = number("video-params/h"), height > 3
+        else { return finishSizeRefresh() }
+        sizeRefresh.attemptsLeft -= 1
+        // mpv only notices a crop that differs from the last frame it drew, which may be from an
+        // earlier attempt. Rotating through three values makes sure it does.
+        sizeRefresh.croppedRows = sizeRefresh.croppedRows % 3 + 1
+        let rows = sizeRefresh.croppedRows
+        command("set", "video-crop", "\(Int(width))x\(Int(height) - rows)+0+0")
+        awaitSizeRefresh(from: drawnSize, checksLeft: 15)
+    }
+
+    private func awaitSizeRefresh(from oldSize: CGSize, checksLeft: Int) {
+        eventQueue.asyncAfter(deadline: .now() + .milliseconds(20)) { [self] in
+            let size = drawnSize
+            if size == sizeRefresh.target {
+                finishSizeRefresh()
+            } else if size != oldSize || checksLeft == 0 {
+                // Either the target changed again meanwhile, or the video was paused before mpv
+                // drew another frame.
+                attemptSizeRefresh()
+            } else {
+                awaitSizeRefresh(from: oldSize, checksLeft: checksLeft - 1)
+            }
+        }
+    }
+
+    private func finishSizeRefresh() {
+        sizeRefresh.isRunning = false
+        command("set", "video-crop", "")
+    }
+
+    /// The size mpv is drawing at. Blocks, so never read it from the main thread.
+    var drawnSize: CGSize {
+        CGSize(width: number("osd-dimensions/w") ?? 0, height: number("osd-dimensions/h") ?? 0)
     }
 
     /// Stops playback and frees mpv. Must be awaited before the app exits.
@@ -159,10 +204,6 @@ final class MPVClient: @unchecked Sendable {
             onEvent(.fileLoaded)
         case MPV_EVENT_PLAYBACK_RESTART:
             onEvent(.playbackRestarted)
-        case MPV_EVENT_VIDEO_RECONFIG:
-            guard isRefreshingSize else { return }
-            isRefreshingSize = false
-            command("set", "video-crop", "")
         case MPV_EVENT_END_FILE:
             guard let end = event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee,
                 end.reason == MPV_END_FILE_REASON_ERROR

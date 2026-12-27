@@ -36,7 +36,7 @@ final class VideoLayer: CAMetalLayer {
 final class VideoSurface: NSView {
     let videoLayer = VideoLayer()
     /// Called after the pixel size changed, repeatedly while the window is being resized.
-    var onResize: (() -> Void)?
+    var onResize: ((CGSize) -> Void)?
     /// Tracked here because `CAMetalLayer` can update its own `drawableSize` before `layout()`.
     private var reportedSize = CGSize.zero
 
@@ -64,12 +64,13 @@ final class VideoSurface: NSView {
 
     private func updateDrawableSize() {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        let size = CGSize(
+            width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
         guard size != reportedSize else { return }
         reportedSize = size
         videoLayer.contentsScale = scale
         videoLayer.drawableSize = size
-        onResize?()
+        onResize?(size)
     }
 }
 

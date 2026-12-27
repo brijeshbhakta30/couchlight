@@ -33,7 +33,7 @@ final class PlayerModel {
                 MainActor.assumeIsolated { PlayerModel.shared.handle(event) }
             }
         }
-        surface.onResize = { [weak self] in self?.client?.refreshSurfaceSize() }
+        surface.onResize = { [weak self] size in self?.client?.refreshSurfaceSize(to: size) }
         if client == nil { errorMessage = "The video engine could not start." }
     }
 

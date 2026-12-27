@@ -140,23 +140,29 @@
             window.toggleFullScreen(nil)
             try? await Task.sleep(for: .seconds(1.5))
             await reportSize("windowed", player)
-            player.togglePause()
-            window.setContentSize(CGSize(width: 900, height: 600))
-            await reportSize("resize while paused", player)
-            player.togglePause()
+            // Paused is the hard case, because no new frame arrives to pick up the size.
+            // Pausing at the same moment as resizing once left the old size in place for good.
+            for step in 0..<10 {
+                player.togglePause()
+                window.setContentSize(CGSize(width: 900 + step * 20, height: 600))
+                await reportSize(step.isMultiple(of: 2) ? "pause + resize" : "play + resize", player)
+            }
         }
 
         /// mpv must draw at the layer's real size, or the picture is stretched.
         private static func reportSize(_ label: String, _ player: PlayerModel) async {
-            try? await Task.sleep(for: .milliseconds(600))
             guard let client = player.client else { return }
-            let layer = player.surface.videoLayer.drawableSize
-            let mpv = await Task.detached {
-                CGSize(
-                    width: client.number("osd-dimensions/w") ?? 0,
-                    height: client.number("osd-dimensions/h") ?? 0)
-            }.value
-            print("  \(label): layer=\(layer) mpv=\(mpv) \(layer == mpv ? "ok" : "MISMATCH")")
+            let began = ContinuousClock.now
+            var layer = CGSize.zero
+            var mpv = CGSize(width: -1, height: -1)
+            while ContinuousClock.now - began < .seconds(2) {
+                try? await Task.sleep(for: .milliseconds(50))
+                layer = player.surface.videoLayer.drawableSize
+                mpv = await Task.detached { client.drawnSize }.value
+                if layer == mpv { break }
+            }
+            let time = milliseconds(ContinuousClock.now - began)
+            print("  \(label): \(layer) \(layer == mpv ? "ok" : "MISMATCH mpv=\(mpv)") after \(time)")
         }
 
         /// Long runs also print the dropped frames of every 5 seconds, because some problems only
