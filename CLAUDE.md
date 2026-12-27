@@ -29,12 +29,20 @@ xcodebuild -project Couchlight.xcodeproj -scheme Couchlight \
 open build/Build/Products/Debug/Couchlight.app
 ```
 
+Debug builds can measure playback. Put sample videos in `test-videos/` (ignored by Git) and keep the window visible, because macOS slows covered windows and frames then drop:
+
+```sh
+apps/mac/build/Build/Products/Debug/Couchlight.app/Contents/MacOS/Couchlight \
+  --check --seconds=5 --window --file=test-videos/hevc-4k-hdr10.mp4
+```
+
 `Couchlight.xcodeproj` and `App/Info.plist` are generated. Change `apps/mac/project.yml` instead, and run `xcodegen generate` again after adding or removing files in `App/`.
 
 ## Conventions
 
 - The display name and app ID live only in `apps/mac/project.yml`. Code reads the name through `AppInfo`.
 - `CouchlightCore` must not import SwiftUI or AppKit.
+- Never call mpv synchronously from the main thread. Its video thread can be waiting for the main thread, which deadlocks. `MPVClient` explains this.
 - Work on one milestone at a time (section 12). At the end, run the tests, report what works and what does not, give steps to check by hand, then stop for approval.
 - Do not add dependencies beyond section 3 without asking. Pin exact versions, and check the current README before using an API.
 - If the plan is wrong or impossible somewhere, say so and propose a change. Do not quietly work around it.

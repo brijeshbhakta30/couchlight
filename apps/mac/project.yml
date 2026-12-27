@@ -23,6 +23,10 @@ settings:
 packages:
   CouchlightCore:
     path: Packages/CouchlightCore
+  # The LGPL build of libmpv and FFmpeg.
+  MPVKit:
+    url: https://github.com/mpvkit/MPVKit.git
+    exactVersion: 1.1.1
 
 targets:
   Couchlight:
@@ -31,6 +35,7 @@ targets:
     sources: [App]
     dependencies:
       - package: CouchlightCore
+      - package: MPVKit
     info:
       path: App/Info.plist
       properties:
