@@ -78,6 +78,7 @@ Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck
 - There is one window, besides Settings. `RootView` shows the player over the library while `PlayerModel.hasVideo`. Every key press goes through `PlayerInput`: to the player's commands while a video is open, otherwise to `LibraryNavigator`.
 - A screen in the library gives the navigator a `KeyboardGrid` of what it shows, so the arrow keys and the layout cannot disagree.
 - `mergeChoice`, `splitChoice` and `splitFolder` hold what the user joined and took apart. `GroupingChoices` applies them on every sync, after the merges by match, so they always win. `showPart` is rebuilt.
+- A picture that fills its space is larger than what shows. `clipped()` hides the rest but it still catches clicks, so it needs `allowsHitTesting(false)`, as in `ArtworkImage`.
 - In the library, typing a letter starts a search, so plain letters cannot be library shortcuts.
 - Colours come only from `Theme`, through `@Environment(\.theme)`. `ThemeModel` decides which one. The player is always black.
 - Quality badges come from the file itself. The filename counts only until it has been read. See `VideoQuality`.
