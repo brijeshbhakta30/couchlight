@@ -1,0 +1,50 @@
+# The display name and app ID are set here and nowhere else.
+# Code reads them from the app bundle at run time.
+name: Couchlight
+
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    APP_DISPLAY_NAME: Couchlight
+    PRODUCT_BUNDLE_IDENTIFIER: io.github.brijeshbhakta30.couchlight
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    SWIFT_VERSION: "6.0"
+    ARCHS: arm64
+    # Not sandboxed: the app is not going on the App Store.
+    ENABLE_APP_SANDBOX: NO
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+
+packages:
+  CouchlightCore:
+    path: Packages/CouchlightCore
+
+targets:
+  Couchlight:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: CouchlightCore
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleName: $(APP_DISPLAY_NAME)
+        CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.video
+
+schemes:
+  Couchlight:
+    build:
+      targets:
+        Couchlight: all
+    run:
+      config: Debug
