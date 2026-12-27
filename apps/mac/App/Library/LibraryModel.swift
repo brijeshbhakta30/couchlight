@@ -44,7 +44,9 @@ final class LibraryModel {
                 }
                 PlayerModel.shared.busyChanged = { isBusy in
                     Task { await library.setPaused(isBusy) }
+                    ArtworkModel.shared.setPaused(isBusy)
                 }
+                ArtworkModel.shared.start(database: database, library: library)
                 followDrives()
                 rescan()
                 for try await outline in database.outlines(refreshes: refreshes) {
@@ -169,6 +171,7 @@ final class LibraryModel {
             scanning = nil
             isScanning = false
             readDetails()
+            ArtworkModel.shared.update()
         }
     }
 
@@ -232,6 +235,8 @@ final class LibraryModel {
                 let model = LibraryModel.shared
                 model.scanning?.cancel()
                 model.readingDetails?.cancel()
+                let frames = ArtworkModel.shared.frames
+                Task.detached { await frames?.letGo() }
                 if let volume { LibraryModel.waitForOpenFiles(on: volume) }
                 // In case the drive stays after all.
                 model.rescan(nil, after: .seconds(5))

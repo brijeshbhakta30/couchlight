@@ -14,6 +14,7 @@ final class LibraryNavigator {
         case recent(String)
         case title(String)
         case play
+        case match
         case season(String)
         case episode(String)
         case extra(String)
@@ -24,6 +25,8 @@ final class LibraryNavigator {
     private(set) var seasonID: String?
     private(set) var selection: Item?
     var showsFolders = false
+    /// The title whose match is being chosen.
+    var matching: LibraryOutline.Title?
 
     /// Set by the screens, from what they show.
     @ObservationIgnored var homeGrid = KeyboardGrid<Item>()
@@ -104,6 +107,7 @@ final class LibraryNavigator {
                 library.playBest(of: movie.files)
             }
         case .play: playMain()
+        case .match: matching = show.map(LibraryOutline.Title.show)
         case .season: break
         case .episode(let id):
             if let episode = season?.episodes.first(where: { $0.id == id }) {

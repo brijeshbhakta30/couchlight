@@ -45,10 +45,23 @@ struct HeroView: View {
         .padding(28)
         .frame(maxWidth: .infinity, minHeight: 230, alignment: .bottomLeading)
         .background {
-            theme.surface.overlay {
-                RadialGradient(
-                    colors: [theme.accent.opacity(0.3), .clear], center: .bottomLeading,
-                    startRadius: 0, endRadius: 620)
+            ArtworkImage(next.wideArtwork, pixels: 1600) {
+                theme.surface.overlay {
+                    RadialGradient(
+                        colors: [theme.accent.opacity(0.3), .clear], center: .bottomLeading,
+                        startRadius: 0, endRadius: 620)
+                }
+            }
+            // Keeps the text readable on any picture.
+            .overlay {
+                if !next.wideArtwork.isEmpty {
+                    LinearGradient(
+                        stops: [
+                            .init(color: theme.background.opacity(0.92), location: 0),
+                            .init(color: theme.background.opacity(0.75), location: 0.45),
+                            .init(color: theme.background.opacity(0.1), location: 1),
+                        ], startPoint: .leading, endPoint: .trailing)
+                }
             }
         }
         .clipShape(.rect(cornerRadius: 16))
@@ -70,8 +83,9 @@ struct UpNextCard: View {
             LibraryModel.shared.playBest(of: next.files)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Placeholder(title: next.title.name)
+                ArtworkImage(next.wideArtwork, pixels: 640) { Placeholder(title: next.title.name) }
                     .aspectRatio(16 / 9, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 10))
                     .overlay(alignment: .topTrailing) {
                         QualityBadges(quality: next.files.first?.quality).padding(8)
                     }
@@ -82,8 +96,11 @@ struct UpNextCard: View {
                     }
                     .opacity(isAvailable ? 1 : 0.45)
                     .selectionOutline(navigator.selection == item)
-                Text(isAvailable ? next.details : "Not connected")
-                    .font(.callout).foregroundStyle(theme.mutedText).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(next.title.name).font(.callout.weight(.medium)).lineLimit(1)
+                    Text(isAvailable ? next.details : "Not connected")
+                        .font(.callout).foregroundStyle(theme.mutedText).lineLimit(1)
+                }
             }
             .contentShape(.rect)
         }
@@ -134,12 +151,16 @@ struct WatchedTick: View {
 }
 
 extension LibraryOutline.UpNext {
+    var wideArtwork: [ArtworkSource] {
+        [.tmdb(title.match?.backdropPath, .backdrop), .frame(of: files)].compactMap { $0 }
+    }
+
     /// Such as "S1 E4 · The Title · 12 min left".
     var details: String {
         var parts: [String] = []
         if case .episode(let next) = self {
             parts.append(next.label)
-            if let title = next.episode.episode.title { parts.append(title) }
+            if let title = next.episode.title { parts.append(title) }
         }
         if let state, state.progress != nil {
             parts.append("\(TitleCard.length(state.duration - state.position)) left")

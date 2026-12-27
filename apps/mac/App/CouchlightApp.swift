@@ -14,6 +14,7 @@ struct CouchlightApp: App {
         }
         .defaultSize(width: 1100, height: 680)
         .commands { PlayerMenus(player: .shared) }
+        Settings { SettingsView() }
     }
 }
 

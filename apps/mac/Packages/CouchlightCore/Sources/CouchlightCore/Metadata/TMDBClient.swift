@@ -180,17 +180,17 @@ extension String {
 }
 
 /// Lets a few through at once. The others wait their turn.
-actor Limiter {
+public actor Limiter {
     private var free: Int
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    init(_ limit: Int) { free = limit }
+    public init(_ limit: Int) { free = limit }
 
-    func enter() async {
+    public func enter() async {
         if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
     }
 
-    func leave() {
+    public func leave() {
         if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
     }
 }

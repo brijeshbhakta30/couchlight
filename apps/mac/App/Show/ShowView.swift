@@ -20,12 +20,13 @@ struct ShowView: View {
                 .padding([.horizontal, .bottom], HomeLayout.margin)
                 .frame(maxWidth: 1000, alignment: .leading)
                 .frame(maxWidth: .infinity)
+                .background(alignment: .top) { backdrop }
             }
             .onChange(of: navigator.selection) { _, selection in
                 guard let selection else { return }
                 withAnimation(reducesMotion ? nil : .easeOut(duration: 0.2)) {
                     switch selection {
-                    case .play, .season: scroll.scrollTo("top", anchor: .top)
+                    case .play, .match, .season: scroll.scrollTo("top", anchor: .top)
                     default: scroll.scrollTo(selection, anchor: .center)
                     }
                 }
@@ -38,7 +39,7 @@ struct ShowView: View {
 
     /// What the arrow keys move through.
     private var grid: KeyboardGrid<LibraryNavigator.Item> {
-        var rows: [[LibraryNavigator.Item]] = [[.play]]
+        var rows: [[LibraryNavigator.Item]] = [needsMatch ? [.play, .match] : [.play]]
         if show.seasons.count > 1 { rows.append(show.seasons.map { .season($0.id) }) }
         rows += (navigator.season?.episodes ?? []).map { [.episode($0.id)] }
         rows += (navigator.season?.unnumbered ?? []).map { [.extra($0.rowID)] }
@@ -50,17 +51,53 @@ struct ShowView: View {
             Button { navigator.goHome() } label: { Label("Library", systemImage: "chevron.left") }
                 .buttonStyle(SurfaceButtonStyle())
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(show.show.title).font(.system(size: 40, weight: .bold, design: .serif))
+                Text(show.name).font(.system(size: 40, weight: .bold, design: .serif))
                     .accessibilityAddTraits(.isHeader)
-                if let year = show.show.year {
+                if let year = LibraryOutline.Title.show(show).year {
                     Text(String(year)).font(.title2).foregroundStyle(theme.mutedText)
                 }
                 QualityBadges(quality: show.quality)
             }
-            playButton
+            if let overview = show.match?.overview {
+                Text(overview).lineLimit(5).frame(maxWidth: 640, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 16) {
+                playButton
+                if needsMatch {
+                    Button("Choose Match") { navigator.matching = .show(show) }
+                        .buttonStyle(SurfaceButtonStyle())
+                        .selectionOutline(navigator.selection == .match, cornerRadius: 8)
+                        .help("Find this show on TMDB, for artwork and descriptions")
+                }
+            }
         }
+        .contextMenu { MatchButton(title: .show(show)) }
         .padding(.top, 20)
         .padding(.bottom, 10)
+    }
+
+    /// Looked for, but not found with enough certainty.
+    private var needsMatch: Bool {
+        ArtworkModel.shared.hasKey && show.match?.source == .some(.none)
+    }
+
+    @ViewBuilder private var backdrop: some View {
+        if let picture = ArtworkSource.tmdb(show.match?.backdropPath, .backdrop) {
+            ArtworkImage([picture], pixels: 2000) { Color.clear }
+                .frame(height: 460)
+                .overlay {
+                    LinearGradient(
+                        colors: [theme.background.opacity(0.55), theme.background], startPoint: .top,
+                        endPoint: .bottom)
+                }
+                .overlay {
+                    LinearGradient(
+                        colors: [theme.background.opacity(0.7), .clear], startPoint: .leading,
+                        endPoint: .trailing)
+                }
+                .accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder private var playButton: some View {
@@ -105,8 +142,8 @@ struct ShowView: View {
         ForEach(season.episodes) { episode in
             VideoRow(
                 item: .episode(episode.id), number: episode.episode.number,
-                title: episode.episode.title ?? "Episode \(episode.episode.number)",
-                files: episode.files, state: episode.state)
+                title: episode.title ?? "Episode \(episode.episode.number)",
+                files: episode.files, state: episode.state, info: episode.info)
         }
         if !season.missingEpisodes.isEmpty {
             Text("Not in your library: \(Self.ranges(season.missingEpisodes))")
@@ -145,6 +182,7 @@ private struct VideoRow: View {
     let title: String
     let files: [MediaFile]
     var state: WatchState?
+    var info: EpisodeInfo?
     @State private var isHovered = false
     @State private var navigator = LibraryNavigator.shared
     @Environment(\.theme) private var theme
@@ -161,6 +199,10 @@ private struct VideoRow: View {
                     Text(number.map { "\($0). \(title)" } ?? title).font(.headline).lineLimit(2)
                     Text(isAvailable ? details : "Not connected")
                         .font(.callout).foregroundStyle(theme.mutedText)
+                    if let overview = info?.overview {
+                        Text(overview).font(.callout).foregroundStyle(theme.mutedText)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                    }
                     if let progress = state?.progress {
                         ProgressLine(value: progress).frame(width: 160).padding(.top, 4)
                     }
@@ -195,16 +237,23 @@ private struct VideoRow: View {
     }
 
     private var still: some View {
-        RoundedRectangle(cornerRadius: 8)
-            .fill(theme.surface)
+        ArtworkImage([.tmdb(info?.stillPath, .still), .frame(of: files)], pixels: 400) {
+            theme.surface.overlay {
+                if !isHovered {
+                    Image(systemName: "film").font(.title2).foregroundStyle(theme.mutedText.opacity(0.6))
+                }
+            }
+        }
             .overlay {
-                Image(systemName: isHovered ? "play.fill" : "film")
-                    .font(.title2)
-                    .foregroundStyle(isHovered ? theme.accent : theme.mutedText.opacity(0.6))
+                if isHovered {
+                    Image(systemName: "play.fill").font(.title3).foregroundStyle(theme.accent)
+                        .padding(12).background(theme.background.opacity(0.8), in: .circle)
+                }
             }
             .overlay(alignment: .topTrailing) { QualityBadges(quality: files.first?.quality).padding(6) }
             .overlay(alignment: .topLeading) { if state?.isWatched == true { WatchedTick().padding(6) } }
             .frame(width: 176, height: 99)
+            .clipShape(.rect(cornerRadius: 8))
     }
 
     private var details: String {

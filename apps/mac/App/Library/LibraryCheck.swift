@@ -12,6 +12,8 @@
     /// - `--database` is required, so a check never touches the real library.
     /// - `--watch` stays open for a while and prints every change, for unplugging drives.
     /// - `--screens` goes through the screens with the keyboard and saves a picture of each.
+    /// - `--artwork` looks at the artwork, fixes a match and saves pictures. `--tmdb=http://…/3/`
+    ///   asks a stand-in for TMDB. Without it, a check never uses the network.
     /// - `--scroll` holds the down arrow and measures how long the main thread is blocked.
     /// - `--history=play` plays part of a show and waits to be killed. `--history=resume` then checks
     ///   what was kept. `--history=drive` plays a film and waits for its drive to be ejected. It
@@ -72,6 +74,7 @@
             print(summary)
             if CommandLine.arguments.contains("--list") { list() }
             if let folder = value(of: "--screens") { await checkScreens(savingTo: URL(filePath: folder)) }
+            if let folder = value(of: "--artwork") { await checkArtwork(savingTo: URL(filePath: folder)) }
             if let seconds = value(of: "--watch").flatMap(Double.init) {
                 let end = ContinuousClock.now + .seconds(seconds)
                 var last = summary
@@ -94,6 +97,70 @@
             await expect("Return asks for a folder") { openPanel != nil }
             openPanel?.cancel(nil)
             await expect("the folder panel closes") { openPanel == nil }
+        }
+
+        private static func checkArtwork(savingTo folder: URL) async {
+            let artwork = ArtworkModel.shared
+            await waitUntil(seconds: 40) { artwork.keyState != .unknown && !artwork.isUpdating && artwork.revision > 0 }
+            try? await Task.sleep(for: .seconds(2))
+            for title in model.outline.shows.map(LibraryOutline.Title.show) + model.outline.movies.map(LibraryOutline.Title.movie) {
+                print("  \(title.fileTitle): \(title.match.map { "\($0.source) \($0.tmdbID ?? 0)" } ?? "not looked up")")
+            }
+            await picture("art-home", in: folder)
+            press(.down)
+            press(.down)
+            try? await Task.sleep(for: .seconds(1))
+            await picture("art-home-2", in: folder)
+            for (name, show) in [
+                ("matched", model.outline.shows.first { $0.match?.tmdbID != nil }),
+                ("unmatched", model.outline.shows.first { $0.match?.tmdbID == nil }),
+            ] {
+                guard let show else { continue }
+                navigator.open(show)
+                try? await Task.sleep(for: .seconds(3))
+                await picture("art-show-\(name)", in: folder)
+                navigator.goHome()
+            }
+            if let menu = NSApp.mainMenu?.items.first?.submenu,
+                let index = menu.items.firstIndex(where: { $0.keyEquivalent == "," })
+            {
+                menu.performActionForItem(at: index)
+                try? await Task.sleep(for: .seconds(1))
+                if let window = NSApp.windows.first(where: { $0.isVisible && $0 !== PlayerWindow.current }) {
+                    WindowPicture.save(window, to: folder.appending(path: "art-settings.png"))
+                    window.close()
+                } else {
+                    print("  no settings window")
+                }
+                PlayerWindow.show()
+            }
+            guard artwork.hasKey, let show = model.outline.shows.last(where: { $0.match?.source == .some(.none) })
+            else { return }
+            navigator.open(show)
+            navigator.clearSelection()
+            press(.down)
+            press(.right)
+            await expect("right of Play is Choose Match") { navigator.selection == .match }
+            press(.return)
+            await expect("Return opens the matches") { PlayerWindow.current?.attachedSheet != nil }
+            try? await Task.sleep(for: .seconds(2))
+            if let sheet = PlayerWindow.current?.attachedSheet {
+                WindowPicture.save(sheet, to: folder.appending(path: "art-match.png"))
+            }
+            let key = TitleKey(show.show)
+            navigator.matching = nil
+            guard let choice = try? await artwork.search(.show, show.show.title, year: nil).last else {
+                return print("  nothing to choose from")
+            }
+            artwork.choose(choice, for: key)
+            func match() -> TitleMatch? { model.outline.shows.first { TitleKey($0.show) == key }?.match }
+            await expect("the chosen match is used") { match()?.tmdbID == choice.id && match()?.source == .manual }
+            model.rescan()
+            try? await Task.sleep(for: .seconds(2))
+            await expect("and survives a rescan") { match()?.tmdbID == choice.id && match()?.source == .manual }
+            await expect("its episodes are named") { navigator.season?.episodes.first?.info != nil }
+            await picture("art-show-chosen", in: folder)
+            navigator.goHome()
         }
 
         private static var openPanel: NSOpenPanel? {

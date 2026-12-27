@@ -18,17 +18,24 @@ struct TitleCard: View {
             navigator.open(title)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Placeholder(title: title.name)
+                ArtworkImage([.tmdb(title.match?.posterPath, .poster)], pixels: 600) {
+                    Placeholder(title: title.name)
+                }
                     .aspectRatio(2 / 3, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 10))
                     .overlay(alignment: .topTrailing) { QualityBadges(quality: title.quality).padding(8) }
                     .overlay(alignment: .topLeading) { if title.isWatched { WatchedTick().padding(8) } }
                     .opacity(isAvailable ? 1 : 0.45)
                     .selectionOutline(navigator.selection == item)
                     .scaleEffect(isHovered && !reducesMotion ? 1.03 : 1)
-                Text(isAvailable ? details : "Not connected")
-                    .font(.callout)
-                    .foregroundStyle(theme.mutedText)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    // A poster may not say its title clearly, and rows line up if every card has one.
+                    if outline.hasPosters { Text(title.name).font(.callout.weight(.medium)).lineLimit(1) }
+                    Text(isAvailable ? details : "Not connected")
+                        .font(.callout)
+                        .foregroundStyle(theme.mutedText)
+                        .lineLimit(1)
+                }
             }
             .contentShape(.rect)
         }
@@ -41,6 +48,7 @@ struct TitleCard: View {
                 WatchedMenu(files: show.files, isWatched: show.isWatched, hasHistory: show.hasHistory)
             case .movie(let movie): FileMenu(files: movie.files, state: movie.state)
             }
+            MatchButton(title: title)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title.name)

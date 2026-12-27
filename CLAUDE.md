@@ -43,6 +43,8 @@ Check scanning with `--database=/tmp/test.sqlite --library=folder` in place of `
 
 `--history=play`, `resume` and `drive` check watch history on a library that was scanned before: force-quitting, resuming, and ejecting a disk image during playback.
 
+`--artwork=folder` checks artwork and matching. Point `--tmdb=http://127.0.0.1:8123/3/` at a stand-in server; with `--database`, the real key and TMDB are never used.
+
 Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck.swift` lists the other options.
 
 `Couchlight.xcodeproj` and `App/Info.plist` are generated. Change `apps/mac/project.yml` instead, and run `xcodegen generate` again after adding or removing files in `App/`.
@@ -59,7 +61,11 @@ Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck
 - Watch history belongs to a file's fingerprint, never to its row or path. The rules (resume, watched, what is next) are in `CouchlightCore/Progress`.
 - Saving a position must not redraw the library: `outlines` watches only the library tables. After changing history, call `showHistory()`.
 - Before a drive is ejected, `LibraryModel` closes everything on it and waits for the files to be let go. Anything new that keeps library files open must stop there too.
-- There is one window. `RootView` shows the player over the library while `PlayerModel.hasVideo`. Every key press goes through `PlayerInput`: to the player's commands while a video is open, otherwise to `LibraryNavigator`.
+- What TMDB says is in `titleMatch`, `seasonInfo` and `episodeInfo`, keyed by grouping key and year or by TMDB ID. `source = manual` is the user's choice, and only `Metadata.choose` and `matchAutomatically` may change it.
+- When unsure, `TitleMatcher` matches nothing. Shows merge only when both matches are confident.
+- TMDB's terms forbid keeping its data for more than six months. `Metadata` refreshes it after five and deletes it before six.
+- Pictures go through `ArtworkImage`, which reads them from disk at the size shown. `FrameGrabber` is the only thing that opens videos for pictures, and it stops for playback and ejecting.
+- There is one window, besides Settings. `RootView` shows the player over the library while `PlayerModel.hasVideo`. Every key press goes through `PlayerInput`: to the player's commands while a video is open, otherwise to `LibraryNavigator`.
 - A screen in the library gives the navigator a `KeyboardGrid` of what it shows, so the arrow keys and the layout cannot disagree.
 - Colours come only from `Theme`, through `@Environment(\.theme)`. The player is always black.
 - Quality badges come from the file itself. The filename counts only until it has been read. See `VideoQuality`.
