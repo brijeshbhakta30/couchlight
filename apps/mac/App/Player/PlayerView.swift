@@ -31,6 +31,12 @@ struct PlayerView: View {
         .overlay(alignment: .topLeading) { backButton }
         .overlay { message }
         .overlay(alignment: .topTrailing) { notice }
+        .overlay(alignment: .topTrailing) {
+            if player.showsSync {
+                // Below the short messages, and clear of the subtitles.
+                SubtitleSyncPanel(player: player).padding(.top, 72).padding(.trailing, 20).onHover { isOverControls = $0 }
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if let next = player.nextEpisode, player.countdown != nil {
                 NextEpisodeCard(player: player, next: next)

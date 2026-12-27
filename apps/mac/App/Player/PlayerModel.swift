@@ -44,6 +44,8 @@ final class PlayerModel {
 
     private(set) var subtitleTracks: [TrackInfo] = []
     private(set) var subtitleTrackID: Int?
+    /// Whether the panel for fixing the subtitles' timing is open.
+    var showsSync = false
     private(set) var chapters: [ChapterInfo] = []
 
     private(set) var speed = 1.0
@@ -70,19 +72,22 @@ final class PlayerModel {
     private var seekTarget: Double?
 
     /// Goes up with every load, so work started for an earlier one can tell it is out of date.
-    @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private(set) var generation = 0
+    @ObservationIgnored private(set) var loading: Task<Void, Never>?
     @ObservationIgnored private var seeking: Task<Void, Never>?
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
     @ObservationIgnored private var subscriptions: Set<AnyCancellable> = []
-    /// Subtitle files added to this video, kept so they can be added again when it restarts.
-    @ObservationIgnored private var subtitleFiles: [ExternalSubtitleTrack] = []
-    @ObservationIgnored private var lastSubtitleTrackID: Int?
-    @ObservationIgnored private var hasChosenSubtitles = false
-    @ObservationIgnored private var markedSoundTime: Double?
-    @ObservationIgnored private var markedSubtitleTime: Double?
+    // The next few belong to PlayerSubtitles.swift.
+    /// Subtitle files added to this video, in the order the engine was given them.
+    var addedSubtitles: [AddedSubtitle] = []
+    /// What was set for each of this video's subtitles, by its key.
+    @ObservationIgnored var adjustments: [String: SubtitleAdjustment] = [:]
+    @ObservationIgnored var lastSubtitleTrackID: Int?
+    @ObservationIgnored var hasChosenSubtitles = false
+    @ObservationIgnored var markedSoundTime: Double?
+    @ObservationIgnored var markedSubtitleTime: Double?
     /// What is known about this video from last time. `nil` while it is not being recorded.
-    @ObservationIgnored private var session: WatchHistory.Session?
+    var session: WatchHistory.Session?
     @ObservationIgnored private var countingDown: Task<Void, Never>?
     @ObservationIgnored private var hasDeclinedNext = false
     @ObservationIgnored private var regularSaving: Task<Void, Never>?
@@ -110,7 +115,7 @@ final class PlayerModel {
             .store(in: &subscriptions)
         engine.$subtitleTracks.sink { [weak self] in self?.subtitleTracks = $0 }
             .store(in: &subscriptions)
-        engine.$activeSubtitleTrackIndex.sink { [weak self] in self?.subtitleTrackID = $0 }
+        engine.$activeSubtitleTrackIndex.sink { [weak self] in self?.subtitleTrackChanged(to: $0) }
             .store(in: &subscriptions)
         engine.$mediaChapters.sink { [weak self] in self?.chapters = $0 }.store(in: &subscriptions)
         subtitles.follow(engine)
@@ -119,10 +124,6 @@ final class PlayerModel {
         if let saved = defaults.object(forKey: "volume") as? Double {
             volume = min(max(saved, 0), 1)
             engine.volume = Float(volume)
-        }
-        if let saved = defaults.object(forKey: "subtitleScale") as? Double {
-            subtitles.scale = min(
-                max(saved, SubtitleModel.scales.lowerBound), SubtitleModel.scales.upperBound)
         }
     }
 
@@ -137,12 +138,7 @@ final class PlayerModel {
         session = nil
         self.url = url
         errorMessage = nil
-        subtitleFiles = []
-        lastSubtitleTrackID = nil
-        hasChosenSubtitles = false
-        markedSoundTime = nil
-        markedSubtitleTime = nil
-        subtitles.delay = 0
+        forgetSubtitles()
         audioDelay = 0
         speed = 1
         loopStart = nil
@@ -164,13 +160,7 @@ final class PlayerModel {
             self.session = session
             if let start { show("Resuming from \(Timecode.format(start))") }
         }
-        let current = generation
-        Task {
-            let files = await Self.findSubtitles(for: url)
-            await loading?.value
-            guard current == generation, errorMessage == nil else { return }
-            useSubtitles(files)
-        }
+        findSubtitles(for: url)
     }
 
     /// The engine cannot continue once a video has ended, so it is loaded again with the same
@@ -207,8 +197,10 @@ final class PlayerModel {
         let current = generation
         var options = LoadOptions()
         options.audioDelaySeconds = audioDelay
-        options.externalSubtitles = subtitleFiles
-        options.initialSubtitleTrackID = subtitleTrack
+        // Files get new numbers each time, so one of those is turned on by its place in the list.
+        let added = addedSubtitles.firstIndex { $0.track.id == subtitleTrack }
+        options.externalSubtitles = addedSubtitles.map(\.external)
+        if added == nil { options.initialSubtitleTrackID = subtitleTrack }
         if let language = preference?.audioLanguage { options.preferredAudioLanguages = [language] }
         do {
             _ = try await engine.load(
@@ -222,6 +214,7 @@ final class PlayerModel {
                 return false
             }
             if speed != 1 { engine.setRate(Float(speed)) }
+            subtitlesReloaded(turningOn: added)
             return true
         } catch is CancellationError {
             // A newer file replaced this one before it finished loading.
@@ -245,6 +238,7 @@ final class PlayerModel {
         nextEpisode = nil
         url = nil
         errorMessage = nil
+        forgetSubtitles()
         progressSaved?()
     }
 
@@ -321,7 +315,7 @@ final class PlayerModel {
     }
 
     /// Remembers a choice of language for the show's other episodes.
-    private func remember(_ change: (inout ShowPreference) -> Void) {
+    func remember(_ change: (inout ShowPreference) -> Void) {
         guard var preference = session?.preference else { return }
         change(&preference)
         session?.preference = preference
@@ -360,9 +354,6 @@ final class PlayerModel {
 
     // Folder listings can be slow on a network drive, so they stay off the main thread.
 
-    private nonisolated static func findSubtitles(for url: URL) async -> [SubtitleFile] {
-        await Task.detached { SubtitleFinder.find(for: url) }.value
-    }
 
     private nonisolated static func videos(besides url: URL) async -> [URL] {
         await Task.detached {
@@ -516,130 +507,6 @@ final class PlayerModel {
         show("Audio \(Self.describe(delay: audioDelay))")
     }
 
-    // MARK: - Subtitles
-
-    func selectSubtitles(_ track: TrackInfo?) {
-        hasChosenSubtitles = true
-        turnOn(track)
-        remember {
-            $0.subtitlesOff = track == nil
-            if let language = track?.language.flatMap(LanguageTag.normalize) {
-                $0.subtitleLanguage = language
-            }
-        }
-        show("Subtitles: \(track?.title ?? "Off")")
-    }
-
-    private func turnOn(_ track: TrackInfo?) {
-        if let track {
-            lastSubtitleTrackID = track.id
-            engine?.selectSubtitleTrack(index: track.id)
-        } else {
-            engine?.clearSubtitle()
-        }
-    }
-
-    /// Moves through the subtitle tracks, with "off" between the last and the first.
-    func cycleSubtitles(_ offset: Int) {
-        guard !subtitleTracks.isEmpty else { return show("No subtitles") }
-        let choices: [TrackInfo?] = [nil] + subtitleTracks
-        let current = choices.firstIndex { $0?.id == subtitleTrackID } ?? 0
-        selectSubtitles(choices[(current + offset + choices.count) % choices.count])
-    }
-
-    func toggleSubtitles() {
-        guard !subtitleTracks.isEmpty else { return show("No subtitles") }
-        if subtitleTrackID != nil { return selectSubtitles(nil) }
-        selectSubtitles(subtitleTracks.first { $0.id == lastSubtitleTrackID } ?? subtitleTracks[0])
-    }
-
-    func changeSubtitleDelay(by seconds: Double) { setSubtitleDelay(subtitles.delay + seconds) }
-
-    func setSubtitleDelay(_ seconds: Double) {
-        guard hasVideo else { return }
-        let limit = SubtitleModel.maximumDelay
-        subtitles.delay = min(max(Self.rounded(seconds), -limit), limit)
-        show("Subtitles \(Self.describe(delay: subtitles.delay))")
-    }
-
-    /// VLC's way of fixing sync: mark a line when it is heard, mark it when it is read, then apply.
-    func markSoundTime() {
-        markedSoundTime = position
-        show("Marked when the line is heard")
-    }
-
-    func markSubtitleTime() {
-        markedSubtitleTime = position
-        show("Marked when the line is shown")
-    }
-
-    func applyMarkedTimes() {
-        guard let heard = markedSoundTime, let shown = markedSubtitleTime else {
-            return show("Mark when the line is heard and when it is shown first")
-        }
-        markedSoundTime = nil
-        markedSubtitleTime = nil
-        changeSubtitleDelay(by: heard - shown)
-    }
-
-    func setSubtitleScale(_ scale: Double) {
-        let limits = SubtitleModel.scales
-        subtitles.scale = min(max(scale, limits.lowerBound), limits.upperBound)
-        UserDefaults.standard.set(subtitles.scale, forKey: "subtitleScale")
-        show("Subtitle size \(subtitles.scale.formatted(.percent.precision(.fractionLength(0))))")
-    }
-
-    /// Adds a file the user picked and turns it on.
-    func addSubtitles(_ url: URL) {
-        guard hasVideo else { return show("Open a video before adding subtitles") }
-        let current = generation
-        Task {
-            await loading?.value
-            guard current == generation, errorMessage == nil else { return }
-            if let track = register(ExternalSubtitleTrack(url: url, name: url.lastPathComponent)) {
-                selectSubtitles(track)
-            }
-        }
-    }
-
-    /// Lists the files found near the video, then turns on the safest choice in the user's language.
-    private func useSubtitles(_ files: [SubtitleFile]) {
-        var tracks: [URL: TrackInfo] = [:]
-        for file in files {
-            tracks[file.url] = register(
-                ExternalSubtitleTrack(
-                    url: file.url, name: file.url.lastPathComponent, language: file.language,
-                    isForced: file.isForced, isHearingImpaired: file.isHearingImpaired))
-        }
-        guard !hasChosenSubtitles, subtitleTrackID == nil, session?.preference?.subtitlesOff != true
-        else { return }
-        let languages =
-            [session?.preference?.subtitleLanguage].compactMap { $0 }
-            + Locale.preferredLanguages.compactMap(LanguageTag.normalize)
-        if let best = SubtitleFinder.best(of: files, languages: languages) {
-            turnOn(tracks[best.url])
-        } else if let track = embeddedSubtitles(for: languages) {
-            turnOn(track)
-        }
-    }
-
-    private func embeddedSubtitles(for languages: [String]) -> TrackInfo? {
-        let full = subtitleTracks.filter { !$0.isExternal && !$0.isForced && !$0.isCommentary }
-        for language in languages {
-            let matches = full.filter { $0.language.flatMap(LanguageTag.normalize) == language }
-            if let track = matches.first(where: { !$0.isHearingImpaired }) ?? matches.first {
-                return track
-            }
-        }
-        return full.first(where: \.isDefault)
-    }
-
-    private func register(_ file: ExternalSubtitleTrack) -> TrackInfo? {
-        guard let engine else { return nil }
-        subtitleFiles.append(file)
-        return engine.addExternalSubtitleTrack(file)
-    }
-
     // MARK: - Picture
 
     func setShape(_ newShape: PictureShape) {
@@ -704,7 +571,7 @@ final class PlayerModel {
     }
 
     /// Keeps repeated steps of 0.05 from drifting to 0.15000000000000002.
-    private static func rounded(_ seconds: Double) -> Double { (seconds * 100).rounded() / 100 }
+    static func rounded(_ seconds: Double) -> Double { (seconds * 100).rounded() / 100 }
 
     /// The engine's messages are written for developers, so they only go to the log.
     private func fail(_ details: String, _ error: Error? = nil) {
@@ -720,6 +587,12 @@ final class PlayerModel {
     }
 
     // MARK: - Following the engine
+
+    private func subtitleTrackChanged(to id: Int?) {
+        guard id != subtitleTrackID else { return }
+        subtitleTrackID = id
+        useSavedAdjustment()
+    }
 
     private func positionChanged(to time: Double) {
         clockPosition = time

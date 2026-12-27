@@ -293,6 +293,17 @@ final class LibraryModel {
         }
     }
 
+    func findSubtitles(for file: MediaFile) {
+        guard let library, let id = file.id else { return }
+        Task {
+            if let url = try? await library.url(ofFile: id) {
+                SubtitleSearch.shared.target = .init(url: url)
+            } else {
+                explainMissing(file)
+            }
+        }
+    }
+
     func play(_ file: MediaFile, fromBeginning: Bool = false) {
         guard let library, let id = file.id else { return }
         Task {

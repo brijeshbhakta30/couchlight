@@ -6,6 +6,7 @@ struct RootView: View {
     @State private var player = PlayerModel.shared
     @State private var library = LibraryModel.shared
     @State private var navigator = LibraryNavigator.shared
+    @State private var subtitleSearch = SubtitleSearch.shared
     @Environment(\.openWindow) private var openWindow
     private let theme = Theme.lamplight
 
@@ -34,7 +35,10 @@ struct RootView: View {
         }
         .sheet(isPresented: $navigator.showsFolders) { FoldersView().environment(\.theme, theme) }
         .sheet(item: $navigator.matching) { MatchView(title: $0).environment(\.theme, theme) }
-        .modifier(LibraryAlert(isActive: !navigator.showsFolders && navigator.matching == nil))
+        .sheet(item: $subtitleSearch.target) { SubtitleSearchView(target: $0).environment(\.theme, theme) }
+        .modifier(
+            LibraryAlert(
+                isActive: !navigator.showsFolders && navigator.matching == nil && subtitleSearch.target == nil))
         .onChange(of: library.outline) { navigator.checkShow() }
     }
 }

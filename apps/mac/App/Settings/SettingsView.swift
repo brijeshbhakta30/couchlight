@@ -5,9 +5,11 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             ArtworkSettings().tabItem { Label("Artwork", systemImage: "photo") }
+            SubtitleSettings().tabItem { Label("Subtitles", systemImage: "captions.bubble") }
+            SubtitleSearchSettings().tabItem { Label("Subtitle Search", systemImage: "magnifyingglass") }
             AboutView().tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 520, height: 340)
+        .frame(width: 560, height: 420)
     }
 }
 
@@ -54,6 +56,62 @@ private struct ArtworkSettings: View {
             problem = await artwork.saveKey(key)
             if problem == nil { key = "" }
         }
+    }
+}
+
+private struct SubtitleSettings: View {
+    @Bindable private var subtitles = PlayerModel.shared.subtitles
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("The light is still on.\nSomeone must be home.")
+                .modifier(SubtitleLook(style: subtitles.style, height: 360))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 12 + subtitles.style.raise * 100)
+                .background(
+                    LinearGradient(colors: [.gray, .brown], startPoint: .top, endPoint: .bottom),
+                    in: .rect(cornerRadius: 8))
+                .clipped()
+                .accessibilityLabel("Example of how subtitles look")
+            Form {
+                Picker("Font", selection: $subtitles.style.font) {
+                    Text("System").tag(String?.none)
+                    Divider()
+                    ForEach(NSFontManager.shared.availableFontFamilies, id: \.self) { Text($0).tag(Optional($0)) }
+                }
+                Picker("Colour", selection: $subtitles.style.color) {
+                    ForEach(SubtitleStyle.TextColor.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Picker("Background", selection: $subtitles.style.background) {
+                    ForEach(SubtitleStyle.Background.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Slider(value: $subtitles.style.scale, in: SubtitleModel.scales) { Text("Size") }
+                Slider(value: $subtitles.style.raise, in: 0...0.4) { Text("Height") }
+            }
+            HStack {
+                Spacer()
+                Button("Use Defaults") { subtitles.style = SubtitleStyle() }
+                    .disabled(subtitles.style == SubtitleStyle())
+            }
+        }
+        .padding(24)
+    }
+}
+
+private struct SubtitleSearchSettings: View {
+    @AppStorage(SubtitleSearch.savesBesideVideoKey) private var savesBeside = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            OpenSubtitlesAccount()
+            Divider()
+            Toggle("Save downloaded subtitles next to the video", isOn: $savesBeside)
+            Text("Off, they are kept in \(AppInfo.displayName)’s own folder. A file that is already there is never replaced.")
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
