@@ -215,6 +215,12 @@ final class PlayerModel {
                 url: url, startPosition: time, options: options,
                 audioSourceStreamIndex: audioTrack.map(Int32.init))
             guard current == generation else { return false }
+            // The engine plays files with only sound, which would show as a black window.
+            if engine.sourceVideoWidth == 0, engine.sourceVideoCodecName == nil {
+                engine.stop()
+                fail("no video stream", AetherEngineError.noVideoStream)
+                return false
+            }
             if speed != 1 { engine.setRate(Float(speed)) }
             return true
         } catch is CancellationError {
