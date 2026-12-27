@@ -109,6 +109,9 @@ struct UpNextCard: View {
             if case .episode(let episode) = next {
                 Button("Go to Show") { navigator.open(episode.show) }
             }
+            if case .movie(let movie) = next.title {
+                Button("About This Movie") { navigator.describing = movie }
+            }
             FileMenu(files: next.files, state: next.state)
         }
         .accessibilityElement(children: .ignore)
@@ -152,7 +155,7 @@ struct WatchedTick: View {
 
 extension LibraryOutline.UpNext {
     var wideArtwork: [ArtworkSource] {
-        [.tmdb(title.match?.backdropPath, .backdrop), .frame(of: files)].compactMap { $0 }
+        [.online(title.match?.backdropPath, .backdrop), .frame(of: files)].compactMap { $0 }
     }
 
     /// Such as "S1 E4 · The Title · 12 min left".

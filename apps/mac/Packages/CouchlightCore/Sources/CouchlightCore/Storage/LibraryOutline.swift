@@ -189,8 +189,8 @@ public struct LibraryOutline: Equatable, Sendable {
                 (TitleKey(match), match)
             })
         hasPosters = matches.values.contains { $0.posterPath != nil }
-        let seasonInfo = Dictionary(grouping: try SeasonInfo.fetchAll(db), by: \.tmdbID)
-        let episodeInfo = Dictionary(grouping: try EpisodeInfo.fetchAll(db)) { [$0.tmdbID, $0.season] }
+        let seasonInfo = Dictionary(grouping: try SeasonInfo.fetchAll(db), by: \.titleID)
+        let episodeInfo = Dictionary(grouping: try EpisodeInfo.fetchAll(db)) { SeasonID(title: $0.titleID, number: $0.season) }
 
         let parts = Dictionary(grouping: try ShowPart.order(Column("groupingKey")).fetchAll(db), by: \.showID)
         let moved = try Set(SplitChoice.fetchAll(db).map(\.fingerprint))
@@ -199,10 +199,10 @@ public struct LibraryOutline: Equatable, Sendable {
             .map { show in
                 let match = matches[TitleKey(show)]
                 let shown = (show.id.flatMap { seasons[$0] } ?? []).map { season in
-                        let known = match?.tmdbID.flatMap { episodeInfo[[$0, season.number]] } ?? []
+                        let known = match?.titleID.flatMap { episodeInfo[SeasonID(title: $0, number: season.number)] } ?? []
                         return Season(
                             season: season,
-                            info: match?.tmdbID.flatMap { seasonInfo[$0] }?.first { $0.number == season.number },
+                            info: match?.titleID.flatMap { seasonInfo[$0] }?.first { $0.number == season.number },
                             episodes: (season.id.flatMap { episodes[$0] } ?? []).map { episode in
                                 let indexes = (episode.id.flatMap { links[$0] } ?? [])
                                     .compactMap { byID[$0.fileID] }.sorted()
@@ -228,6 +228,11 @@ public struct LibraryOutline: Equatable, Sendable {
                     state: state(of: versions))
             }
     }
+}
+
+private struct SeasonID: Hashable {
+    let title: MetadataID
+    let number: Int
 }
 
 extension LibraryFolder {

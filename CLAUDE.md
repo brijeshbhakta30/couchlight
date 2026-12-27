@@ -6,7 +6,7 @@ A Mac app that turns folders of local video files into a library of shows and mo
 ## Hard rules
 
 1. **Never modify, rename, move or delete the user's video files.** Library folders are read-only to this app, with one exception: saving a subtitle file next to a video, only when the user turns that on, and never overwriting an existing file.
-2. TMDB receives only titles, years, and season and episode numbers. OpenSubtitles receives those plus the filename, file hash and language, and only when a subtitle search runs. Never send folder paths. No analytics.
+2. TVmaze receives only show titles, Wikipedia only movie titles and years, and neither until the user has agreed. TMDB receives only titles, years, and season and episode numbers. OpenSubtitles receives those plus the filename, file hash and language, and only when a subtitle search runs. Never send folder paths. No analytics.
 3. A manual correction by the user always beats automatic matching, and survives rescans.
 4. A disconnected drive must never wipe watch history. Mark its files unavailable and keep the records.
 5. Never commit API keys, passwords or certificates, and never build API keys into a release. Each person enters their own in the app, kept in the Keychain.
@@ -43,7 +43,7 @@ Check scanning with `--database=/tmp/test.sqlite --library=folder` in place of `
 
 `--history=play`, `resume`, `drive` and `next` check watch history on a library that was scanned before: force-quitting, resuming, ejecting a disk image during playback, and offering the next episode.
 
-`--artwork=folder` checks artwork and matching. Point `--tmdb=http://127.0.0.1:8123/3/` at a stand-in server; with `--database`, the real key and TMDB are never used.
+`--artwork=folder` checks artwork and matching. Point `--tmdb=http://127.0.0.1:8123/3/` at a stand-in server; with `--database`, the real key and services are never used. `--tvmaze=` and `--wikipedia=` set those addresses, and may name the real ones if the library holds only made-up files. `--ask` starts with the question whether to look things up.
 
 `--subtitles=set` and then `kept` check subtitle files, timing and downloads, with `--opensubtitles=http://127.0.0.1:8124/api/v1/` as a stand-in.
 
@@ -70,13 +70,14 @@ Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck
 - Watch history belongs to a file's fingerprint, never to its row or path. The rules (resume, watched, what is next) are in `CouchlightCore/Progress`.
 - Saving a position must not redraw the library: `outlines` watches only the library tables. After changing history, call `showHistory()`.
 - Before a drive is ejected, `LibraryModel` closes everything on it and waits for the files to be let go. Anything new that keeps library files open must stop there too.
-- What TMDB says is in `titleMatch`, `seasonInfo` and `episodeInfo`, keyed by grouping key and year or by TMDB ID. `source = manual` is the user's choice, and only `Metadata.choose` and `matchAutomatically` may change it.
+- Shows come from TVmaze and then TMDB, movies from TMDB and then Wikipedia: `MetadataService.order`. TMDB needs a key, the others only `ArtworkModel.looksUp`. TVmaze and Wikipedia are CC BY-SA, so wherever their text is shown in full, `Rating` links to its page. Wikipedia's posters are copyrighted: do not use them. IMDb's terms do not clearly allow this app.
+- What the services say is in `titleMatch`, `seasonInfo` and `episodeInfo`, keyed by grouping key and year or by `MetadataID`, such as `tvmaze:169`. `source = manual` is the user's choice, and only `Metadata.choose` and `matchAutomatically` may change it.
 - When unsure, `TitleMatcher` matches nothing. Shows merge only when both matches are confident.
-- TMDB's terms forbid keeping its data for more than six months. `Metadata` refreshes it after five and deletes it before six.
+- TMDB's terms forbid keeping its data for more than six months. `Metadata` refreshes it after five and deletes it before six. TVmaze's is refreshed after two weeks, for its ratings, and never deleted.
 - Pictures go through `ArtworkImage`, which reads them from disk at the size shown. `FrameGrabber` is the only thing that opens videos for pictures, and it stops for playback and ejecting.
 - There is one window, besides Settings. `RootView` shows the player over the library while `PlayerModel.hasVideo`. Every key press goes through `PlayerInput`: to the player's commands while a video is open, otherwise to `LibraryNavigator`.
 - A screen in the library gives the navigator a `KeyboardGrid` of what it shows, so the arrow keys and the layout cannot disagree.
-- `mergeChoice`, `splitChoice` and `splitFolder` hold what the user joined and took apart. `GroupingChoices` applies them on every sync, after TMDB's merges, so they always win. `showPart` is rebuilt.
+- `mergeChoice`, `splitChoice` and `splitFolder` hold what the user joined and took apart. `GroupingChoices` applies them on every sync, after the merges by match, so they always win. `showPart` is rebuilt.
 - In the library, typing a letter starts a search, so plain letters cannot be library shortcuts.
 - Colours come only from `Theme`, through `@Environment(\.theme)`. `ThemeModel` decides which one. The player is always black.
 - Quality badges come from the file itself. The filename counts only until it has been read. See `VideoQuality`.

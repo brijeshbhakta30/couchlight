@@ -96,8 +96,9 @@ struct LibrarySearchView: View {
     @ViewBuilder private func picture(_ result: LibraryFind) -> some View {
         let sources: [ArtworkSource?] =
             switch result {
-            case .title(let title): [.tmdb(title.match?.posterPath, .smallPoster)]
-            case .episode(_, _, let episode): [.tmdb(episode.info?.stillPath, .still), .frame(of: episode.files)]
+            case .title(.movie(let movie)): [.online(movie.match?.posterPath, .smallPoster), .frame(of: movie.files)]
+            case .title(let title): [.online(title.match?.posterPath, .smallPoster)]
+            case .episode(_, _, let episode): [.online(episode.info?.stillPath, .still), .frame(of: episode.files)]
             }
         ArtworkImage(sources, pixels: 160) {
             theme.background.overlay { Image(systemName: "film").foregroundStyle(theme.mutedText) }

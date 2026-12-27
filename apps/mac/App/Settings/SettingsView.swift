@@ -102,9 +102,20 @@ private struct ArtworkSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Posters and descriptions").font(.headline)
+            Toggle(
+                "Look up shows and movies online",
+                isOn: Binding { artwork.looksUp == true } set: { artwork.setLooksUp($0) }
+            )
+            .font(.headline)
             Text(
-                "They come from TMDB, which needs a free key of your own. \(AppInfo.displayName) sends TMDB only titles, years, and season and episode numbers. The key is kept in your Keychain."
+                "Gets descriptions, ratings and pictures for shows from TVmaze, and descriptions of movies from Wikipedia. \(AppInfo.displayName) sends TVmaze the titles of your shows, and Wikipedia the titles and years of your movies. Nothing else is sent."
+            )
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            Divider().padding(.vertical, 6)
+            Text("Movie posters and ratings").font(.headline)
+            Text(
+                "These come from TMDB, which needs a free key of your own. It also helps with shows that TVmaze does not have. \(AppInfo.displayName) sends TMDB only titles, years, and season and episode numbers. The key is kept in your Keychain."
             )
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -207,6 +218,10 @@ private struct AboutView: View {
             if let version { Text("Version \(version)").foregroundStyle(.secondary) }
             Button("Open Source Licences") { showsLicences = true }
             Spacer()
+            Text(
+                "Shows: [TVmaze](https://www.tvmaze.com). Movie descriptions: [Wikipedia](https://en.wikipedia.org). Both are used under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)."
+            )
+            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             // TMDB's terms ask for its logo and this sentence.
             Image("TMDB").resizable().scaledToFit().frame(height: 16).accessibilityLabel("TMDB")
             Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")

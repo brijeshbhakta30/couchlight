@@ -122,12 +122,12 @@ enum LibrarySync {
         }
     }
 
-    /// Shows that are certainly the same one on TMDB, such as "tv series" and "TvSeries".
-    private static func mergeableShows(_ db: Database) throws -> [GroupedLibrary.ID: Int] {
+    /// Shows that are certainly the same one, by their matches, such as "tv series" and "TvSeries".
+    private static func mergeableShows(_ db: Database) throws -> [GroupedLibrary.ID: MetadataID] {
         let matches = try TitleMatch.filter(Column("kind") == TitleKind.show.rawValue && Column("isConfident"))
             .fetchAll(db)
         return Dictionary(
-            uniqueKeysWithValues: matches.compactMap { match in match.tmdbID.map { (match.groupID, $0) } })
+            uniqueKeysWithValues: matches.compactMap { match in match.titleID.map { (match.groupID, $0) } })
     }
 
     /// Rows not yet claimed by a group.

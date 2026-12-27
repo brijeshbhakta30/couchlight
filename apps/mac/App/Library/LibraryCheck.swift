@@ -13,7 +13,8 @@
     /// - `--watch` stays open for a while and prints every change, for unplugging drives.
     /// - `--screens` goes through the screens with the keyboard and saves a picture of each.
     /// - `--artwork` looks at the artwork, fixes a match and saves pictures. `--tmdb=http://…/3/`
-    ///   asks a stand-in for TMDB. Without it, a check never uses the network.
+    ///   asks a stand-in for TMDB, and `--tvmaze=` and `--wikipedia=` do the same. Without them, a check
+    ///   never uses the network. `--ask` starts with the question whether to look things up.
     /// - `--scroll` holds the down arrow and measures how long the main thread is blocked.
     /// - `--history=play` plays part of a show and waits to be killed. `--history=resume` then checks
     ///   what was kept. `--history=drive` plays a film and waits for its drive to be ejected. It
@@ -115,10 +116,20 @@
 
         private static func checkArtwork(savingTo folder: URL) async {
             let artwork = ArtworkModel.shared
+            if artwork.mustAsk {
+                await expect("it asks before looking anything up") { PlayerWindow.current?.attachedSheet != nil }
+                await expect("and has asked no service yet") { !artwork.canLookUp }
+                if let sheet = PlayerWindow.current?.attachedSheet {
+                    WindowPicture.save(sheet, to: folder.appending(path: "art-question.png"))
+                    sheet.defaultButtonCell?.performClick(nil)
+                }
+                await expect("Return allows it") { artwork.looksUp == true }
+                await expect("and it does not ask again") { PlayerWindow.current?.attachedSheet == nil }
+            }
             await waitUntil(seconds: 40) { artwork.keyState != .unknown && !artwork.isUpdating && artwork.revision > 0 }
             try? await Task.sleep(for: .seconds(2))
             for title in model.outline.shows.map(LibraryOutline.Title.show) + model.outline.movies.map(LibraryOutline.Title.movie) {
-                print("  \(title.fileTitle): \(title.match.map { "\($0.source) \($0.tmdbID ?? 0)" } ?? "not looked up")")
+                print("  \(title.fileTitle): \(title.match.map { "\($0.source) \($0.titleID?.rawValue ?? "-") \($0.rating ?? 0)" } ?? "not looked up")")
             }
             await picture("art-home", in: folder)
             press(.down)
@@ -126,8 +137,8 @@
             try? await Task.sleep(for: .seconds(1))
             await picture("art-home-2", in: folder)
             for (name, show) in [
-                ("matched", model.outline.shows.first { $0.match?.tmdbID != nil }),
-                ("unmatched", model.outline.shows.first { $0.match?.tmdbID == nil }),
+                ("matched", model.outline.shows.first { $0.match?.titleID != nil }),
+                ("unmatched", model.outline.shows.first { $0.match?.titleID == nil }),
             ] {
                 guard let show else { continue }
                 navigator.open(show)
@@ -148,7 +159,16 @@
                 }
                 PlayerWindow.show()
             }
-            guard artwork.hasKey, let show = model.outline.shows.last(where: { $0.match?.source == .some(.none) })
+            if let movie = model.outline.movies.first(where: { $0.match?.titleID != nil }) {
+                navigator.describing = movie
+                try? await Task.sleep(for: .seconds(1))
+                if let sheet = PlayerWindow.current?.attachedSheet {
+                    WindowPicture.save(sheet, to: folder.appending(path: "art-movie.png"))
+                }
+                navigator.describing = nil
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard artwork.canLookUp, let show = model.outline.shows.last(where: { $0.match?.source == .some(.none) })
             else { return }
             navigator.open(show)
             navigator.clearSelection()
@@ -168,10 +188,10 @@
             }
             artwork.choose(choice, for: key)
             func match() -> TitleMatch? { model.outline.shows.first { TitleKey($0.show) == key }?.match }
-            await expect("the chosen match is used") { match()?.tmdbID == choice.id && match()?.source == .manual }
+            await expect("the chosen match is used") { match()?.titleID == choice.id && match()?.source == .manual }
             model.rescan()
             try? await Task.sleep(for: .seconds(2))
-            await expect("and survives a rescan") { match()?.tmdbID == choice.id && match()?.source == .manual }
+            await expect("and survives a rescan") { match()?.titleID == choice.id && match()?.source == .manual }
             await expect("its episodes are named") { navigator.season?.episodes.first?.info != nil }
             await picture("art-show-chosen", in: folder)
             navigator.goHome()

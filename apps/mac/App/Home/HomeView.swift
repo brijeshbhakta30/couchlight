@@ -48,8 +48,8 @@ struct HomeView: View {
                 Text(library.outline.fileCount == 0 ? "Looking for videos…" : "Updating…")
                     .foregroundStyle(theme.mutedText)
             }
-            if artwork.keyState == .missing || artwork.keyState == .rejected {
-                SettingsLink { Text("Add Artwork…") }.help("Get posters and descriptions from TMDB")
+            if artwork.keyState == .rejected || artwork.keyState != .unknown && !artwork.canLookUp {
+                SettingsLink { Text("Add Artwork…") }.help("Get descriptions, ratings and pictures")
             }
             Button { navigator.search() } label: { Label("Search", systemImage: "magnifyingglass") }
                 .help("Or start typing")

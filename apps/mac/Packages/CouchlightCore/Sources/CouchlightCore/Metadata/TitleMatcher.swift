@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decides which of TMDB's titles a show or movie is. A wrong poster is worse than none, so anything
+/// Decides which of the titles found a show or movie is. A wrong poster is worse than none, so anything
 /// doubtful is left for the user to choose.
 enum TitleMatcher {
     struct Subject: Equatable, Sendable {
@@ -13,13 +13,13 @@ enum TitleMatcher {
     }
 
     struct Choice: Equatable {
-        let title: TMDBTitle
+        let title: FoundTitle
         /// Certain enough to merge shows because of it.
         let isConfident: Bool
     }
 
     /// The titles that could be it. More than one means that the name and year do not settle it.
-    static func shortlist(for subject: Subject, from titles: [TMDBTitle]) -> [TMDBTitle] {
+    static func shortlist(for subject: Subject, from titles: [FoundTitle]) -> [FoundTitle] {
         let fitting = titles.compactMap { title in
             fit(title, to: subject).map { (title: title, fit: $0) }
         }
@@ -29,27 +29,32 @@ enum TitleMatcher {
 
     /// - Parameter seasons: the season numbers of each show on the shortlist.
     static func choose(
-        for subject: Subject, from shortlist: [TMDBTitle], seasons: [Int: Set<Int>] = [:]
+        for subject: Subject, from shortlist: [FoundTitle], seasons: [MetadataID: Set<Int>] = [:]
     ) -> Choice? {
         let possible = shortlist.filter { title in
             guard subject.kind == .show, let known = seasons[title.id] else { return true }
             return subject.seasons.isSubset(of: known)
-        }.sorted { $0.votes > $1.votes }
+        }.sorted { $0.popularity > $1.popularity }
         guard let first = possible.first else { return nil }
         // Without a year, a common word could match a film that nobody has heard of.
-        if subject.year == nil, first.votes < 10 { return nil }
+        if subject.year == nil, first.popularity < 10 { return nil }
         guard possible.count > 1 else {
             let isExact = similarity(subject.title, first) == 1
             let isSameYear = subject.year == nil || subject.year == first.year
             return Choice(title: first, isConfident: isExact && isSameYear && shortlist.count == 1)
         }
         // Several share the name. Only an overwhelmingly better known one is a safe guess.
-        guard first.votes >= 50, first.votes >= possible[1].votes * 10 else { return nil }
-        return Choice(title: first, isConfident: false)
+        if first.popularity >= 50, first.popularity >= possible[1].popularity * 10 {
+            return Choice(title: first, isConfident: false)
+        }
+        // "Dark" is more likely to be "Dark" than "The Dark".
+        let sameWords = possible.filter { GroupingKey.make($0.title) == GroupingKey.make(subject.title) }
+        guard sameWords.count == 1, sameWords[0].popularity >= 10 else { return nil }
+        return Choice(title: sameWords[0], isConfident: false)
     }
 
     /// How well a title fits, as a rank to compare, or `nil` if it does not.
-    private static func fit(_ title: TMDBTitle, to subject: Subject) -> Double? {
+    private static func fit(_ title: FoundTitle, to subject: Subject) -> Double? {
         let similarity = similarity(subject.title, title)
         guard similarity >= 0.9 else { return nil }
         guard let year = subject.year else { return similarity == 1 ? 1 : nil }
@@ -62,7 +67,7 @@ enum TitleMatcher {
         return subject.kind == .show && year > released ? 1 : nil
     }
 
-    static func similarity(_ title: String, _ candidate: TMDBTitle) -> Double {
+    static func similarity(_ title: String, _ candidate: FoundTitle) -> Double {
         [candidate.title, candidate.originalTitle].compactMap { $0 }
             .map { similarity(simplified(title), simplified($0)) }.max() ?? 0
     }

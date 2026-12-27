@@ -17,17 +17,17 @@ public struct TitleKey: Hashable, Sendable {
     public init(_ movie: Movie) { (kind, groupingKey, year) = (.movie, movie.groupingKey, movie.year) }
 }
 
-/// Finds out from TMDB what is in the library, and keeps it for when there is no connection.
+/// Finds out from the metadata services what is in the library, and keeps it for when there is no connection.
 public actor Metadata {
-    /// Asked again well before the six months that TMDB's terms allow.
-    static let freshFor: TimeInterval = 150 * 24 * 60 * 60
+    /// Just under the six months that TMDB's terms allow.
     static let longestAge: TimeInterval = 175 * 24 * 60 * 60
-    /// New titles are added to TMDB all the time, so one that was not found is tried again.
+    /// New titles are added all the time, so one that was not found is tried again.
     static let retryAfter: TimeInterval = 14 * 24 * 60 * 60
 
     private let writer: any DatabaseWriter
     private let images: ImageStore
-    private var client: TMDBClient?
+    private var clients: [MetadataService: any MetadataClient] = [:]
+    private var isKeyRejected = false
     private var isPaused = false
 
     public init(database: LibraryDatabase, images: ImageStore) {
@@ -35,9 +35,11 @@ public actor Metadata {
         self.images = images
     }
 
-    public func use(_ client: TMDBClient?) async {
-        self.client = client
-        await images.use(client)
+    /// The services that may be asked. The user agrees to each of them in the app.
+    public func use(tvmaze: TVmazeClient? = nil, wikipedia: WikipediaClient? = nil, tmdb: TMDBClient? = nil) async {
+        let all: [(any MetadataClient)?] = [tvmaze, wikipedia, tmdb]
+        clients = Dictionary(uniqueKeysWithValues: all.compactMap { $0 }.map { ($0.service, $0) })
+        await images.use(clients)
     }
 
     /// Holds back the network while a video plays.
@@ -54,18 +56,21 @@ public actor Metadata {
     public func update() async throws {
         try removeExpired()
         await images.removeExpired()
-        guard let client else { return }
+        guard !clients.isEmpty else { return }
+        isKeyRejected = false
         // Merging two shows can bring together seasons that were not asked about before.
         for _ in 0..<2 {
             let titles = try outdatedTitles()
             if titles.isEmpty { break }
-            try await forEach(titles) { try await self.update($0, with: client) }
+            try await forEach(titles) { try await self.update($0) }
             try await writer.write { try LibrarySync.run($0) }
         }
         try await forEach(try picturesInUse()) { image in _ = await self.images.file(for: image) }
+        // Only now, because the other services do not need the key.
+        if isKeyRejected { throw MetadataError.invalidKey }
     }
 
-    /// Four at a time. One title's trouble does not stop the others, but a bad key or no connection does.
+    /// Four at a time. One title's trouble does not stop the others, but having no connection does.
     private func forEach<Item: Sendable>(
         _ items: [Item], _ work: @escaping @Sendable (Item) async throws -> Void
     ) async throws {
@@ -74,7 +79,7 @@ public actor Metadata {
                 if index >= 4 { try await group.next() }
                 try await waitWhilePaused()
                 group.addTask {
-                    do { try await work(item) } catch TMDBError.notFound, TMDBError.unavailable {}
+                    do { try await work(item) } catch MetadataError.notFound, MetadataError.unavailable {}
                 }
             }
             try await group.waitForAll()
@@ -87,90 +92,151 @@ public actor Metadata {
         /// With specials.
         let seasons: Set<Int>
         let match: TitleMatch?
-        let missingSeasons: Set<Int>
+        /// Where to look for it, best first. Empty if it only has to be brought up to date.
+        var candidates: [MetadataService] = []
+        var isStale = false
+        var missingSeasons: Set<Int> = []
     }
 
     private func outdatedTitles(now: Date = .now) throws -> [LibraryTitle] {
         try writer.read { db in
             let seasons = Dictionary(grouping: try Season.fetchAll(db), by: \.showID)
-            let fresh = now.addingTimeInterval(-Self.freshFor)
             let known = Dictionary(
-                grouping: try SeasonInfo.filter(Column("checked") > fresh).fetchAll(db), by: \.tmdbID)
+                grouping: try SeasonInfo.fetchAll(db).filter { $0.titleID.service.isFresh($0.checked, now) },
+                by: \.titleID)
             var titles = try Show.fetchAll(db).map { show in
                 (TitleKey(show), show.title, Set((show.id.flatMap { seasons[$0] } ?? []).map(\.number)))
             }
             titles += try Movie.fetchAll(db).map { (TitleKey($0), $0.title, []) }
-            return try titles.compactMap { key, title, seasons in
+            return try titles.compactMap { key, name, seasons in
                 let match = try TitleMatch.find(key.kind, key.groupingKey, key.year, in: db)
-                let missing = match?.tmdbID.map { id in seasons.subtracting((known[id] ?? []).map(\.number)) } ?? []
-                let title = LibraryTitle(
-                    subject: .init(
-                        kind: key.kind, title: title, year: key.year, seasons: seasons.subtracting([0])),
-                    key: key, seasons: seasons, match: match, missingSeasons: missing)
-                guard let match else { return title }
-                if match.tmdbID != nil { return match.checked < fresh || !missing.isEmpty ? title : nil }
-                guard match.source == .none else { return nil }
-                return match.checked < now.addingTimeInterval(-Self.retryAfter) ? title : nil
+                var title = LibraryTitle(
+                    subject: .init(kind: key.kind, title: name, year: key.year, seasons: seasons.subtracting([0])),
+                    key: key, seasons: seasons, match: match)
+                title.candidates = candidates(for: key.kind, match, now)
+                if let match, let id = match.titleID, clients[id.service] != nil {
+                    title.isStale = !id.service.isFresh(match.checked, now)
+                    title.missingSeasons = seasons.subtracting((known[id] ?? []).map(\.number))
+                }
+                return title.candidates.isEmpty && !title.isStale && title.missingSeasons.isEmpty ? nil : title
             }
         }
     }
 
-    private func update(_ title: LibraryTitle, with client: TMDBClient) async throws {
-        var missingSeasons = title.missingSeasons
-        if let match = title.match, let id = match.tmdbID {
-            if match.checked < .now.addingTimeInterval(-Self.freshFor) {
-                let details = try await client.details(match.kind, id).title
-                try save(title.key, replacing: match) { $0.use(details) }
+    /// Where a title should be looked for now.
+    private func candidates(for kind: TitleKind, _ match: TitleMatch?, _ now: Date) -> [MetadataService] {
+        let order = MetadataService.order(for: kind)
+        let available = order.filter { clients[$0] != nil }
+        guard let match else { return available }
+        if match.source == .manual { return [] }
+        guard let current = match.titleID?.service else {
+            let mayRetry = match.checked < now.addingTimeInterval(-Self.retryAfter)
+            return mayRetry ? available : available.filter { !match.askedServices.contains($0) }
+        }
+        // What TMDB said is gone after six months without a key. Then anything else is better.
+        let isGone = match.title == nil && clients[current] == nil
+        let better = isGone ? order[...] : order.prefix { $0 != current }
+        return available.filter { better.contains($0) && !match.askedServices.contains($0) }
+    }
+
+    private func update(_ title: LibraryTitle) async throws {
+        if !title.candidates.isEmpty, try await look(for: title) { return }
+        guard title.isStale || !title.missingSeasons.isEmpty, let match = title.match, let id = match.titleID,
+            let client = clients[id.service]
+        else { return }
+        do {
+            var details: TitleDetails?
+            // TVmaze tells everything at once, so its ratings can be renewed along with a new season.
+            if title.isStale || id.service == .tvmaze {
+                details = try await client.details(match.kind, id.number)
+                try save(title.key, replacing: match) { $0.use(details?.title) }
             }
-        } else {
-            let choice = try await find(title.subject, with: client)
+            try await saveSeasons(title.isStale ? title.seasons : title.missingSeasons, of: id, details, client)
+        } catch MetadataError.invalidKey {
+            isKeyRejected = true
+        } catch MetadataError.notFound {
+            // Gone from there. What is known stays, and it is not asked for again until later.
+            try save(title.key, replacing: match) { $0.checked = .now }
+        }
+    }
+
+    /// Asks each service in turn until one has it.
+    private func look(for title: LibraryTitle) async throws -> Bool {
+        var asked = title.match?.titleID == nil ? [] : title.match?.askedServices ?? []
+        for service in title.candidates {
+            guard let client = clients[service] else { continue }
+            let found: (choice: TitleMatcher.Choice, details: TitleDetails)?
+            do { found = try await find(title.subject, with: client) } catch MetadataError.invalidKey {
+                isKeyRejected = true
+                continue
+            }
+            asked.insert(service)
+            guard let found else { continue }
             try save(title.key, replacing: title.match) { match in
-                match.source = choice == nil ? .none : .auto
-                match.isConfident = choice?.isConfident ?? false
-                match.use(choice?.title)
+                match.source = .auto
+                match.isConfident = found.choice.isConfident
+                match.use(found.details.title)
+                match.askedServices = asked
             }
-            if choice != nil { missingSeasons = title.seasons }
-            guard let id = choice?.title.id else { return }
-            return try await fetch(missingSeasons, ofShow: id, with: client)
+            try await saveSeasons(title.seasons, of: found.details.title.id, found.details, client)
+            return true
         }
-        if let id = title.match?.tmdbID { try await fetch(missingSeasons, ofShow: id, with: client) }
+        guard !asked.isEmpty else { return false }
+        try save(title.key, replacing: title.match) { match in
+            match.askedServices = match.askedServices.union(asked)
+            if match.titleID == nil { match.checked = .now }
+        }
+        return false
     }
 
-    private func find(_ subject: TitleMatcher.Subject, with client: TMDBClient) async throws -> TitleMatcher.Choice? {
+    private func find(
+        _ subject: TitleMatcher.Subject, with client: any MetadataClient
+    ) async throws -> (choice: TitleMatcher.Choice, details: TitleDetails)? {
         // With the year first, because a common name has more results than fit on one page.
         for year in subject.year == nil ? [nil] : [subject.year, nil] {
             let titles = try await client.search(subject.kind, subject.title, year: year)
             let shortlist = Array(TitleMatcher.shortlist(for: subject, from: titles).prefix(5))
-            var seasons: [Int: Set<Int>] = [:]
+            var details: [MetadataID: TitleDetails] = [:]
             if subject.kind == .show {
-                for title in shortlist { seasons[title.id] = try await client.details(.show, title.id).seasons }
+                for title in shortlist { details[title.id] = try await client.details(.show, title.id.number) }
             }
-            if let choice = TitleMatcher.choose(for: subject, from: shortlist, seasons: seasons) { return choice }
+            let seasons = details.mapValues(\.seasons)
+            if let choice = TitleMatcher.choose(for: subject, from: shortlist, seasons: seasons) {
+                return (choice, details[choice.title.id] ?? TitleDetails(title: choice.title))
+            }
+            // TVmaze cannot search by year, so the answer would be the same.
+            if client.service == .tvmaze { break }
         }
         return nil
     }
 
-    private func fetch(_ seasons: Set<Int>, ofShow id: Int, with client: TMDBClient) async throws {
+    private func saveSeasons(
+        _ seasons: Set<Int>, of id: MetadataID, _ details: TitleDetails?, _ client: any MetadataClient
+    ) async throws {
         for number in seasons.sorted() {
-            var season = SeasonInfo(tmdbID: id, number: number, checked: .now)
+            var season = SeasonInfo(titleID: id, number: number, checked: .now)
             var episodes: [EpisodeInfo] = []
-            // A season that TMDB does not have is remembered too, so it is not asked for every time.
-            do { (season, episodes) = try await client.season(number, ofShow: id) } catch TMDBError.notFound {}
+            if let all = details?.episodes {
+                episodes = all.filter { $0.season == number }
+            } else {
+                // A season that is not there is remembered too, so it is not asked for every time.
+                do { (season, episodes) = try await client.season(number, ofShow: id.number) } catch MetadataError.notFound {}
+            }
             try await writer.write { [season, episodes] db in
                 try season.save(db)
-                try EpisodeInfo.filter(Column("tmdbID") == id && Column("season") == number).deleteAll(db)
+                try EpisodeInfo.filter(Column("titleID") == id && Column("season") == number).deleteAll(db)
                 for episode in episodes { try episode.insert(db, onConflict: .replace) }
             }
         }
     }
 
-    /// Changes a match, unless the user changed it while TMDB was being asked.
+    /// Changes a match, unless the user changed it while a service was being asked.
     private func save(
         _ key: TitleKey, replacing old: TitleMatch?, _ change: (inout TitleMatch) -> Void
     ) throws {
         try writer.write { db in
             let current = try TitleMatch.find(key.kind, key.groupingKey, key.year, in: db)
-            guard current?.source == old?.source, current?.tmdbID == old?.tmdbID else { return }
+            guard current?.source == old?.source, current?.titleID == old?.titleID else { return }
             var match =
                 current
                 ?? TitleMatch(kind: key.kind, groupingKey: key.groupingKey, year: key.year, source: .none)
@@ -180,17 +246,17 @@ public actor Metadata {
     }
 
     /// Everything the screens show, so that it is all there without a connection.
-    private func picturesInUse() throws -> [TMDBImage] {
+    private func picturesInUse() throws -> [RemoteImage] {
         try writer.read { db in
             let outline = try LibraryOutline(db)
-            var images: [TMDBImage?] = []
+            var images: [RemoteImage?] = []
             for title in outline.shows.map(LibraryOutline.Title.show) + outline.movies.map(LibraryOutline.Title.movie) {
-                images += [TMDBImage(title.match?.posterPath, .poster), TMDBImage(title.match?.backdropPath, .backdrop)]
+                images += [RemoteImage(title.match?.posterPath, .poster), RemoteImage(title.match?.backdropPath, .backdrop)]
             }
             for episode in outline.shows.flatMap(\.seasons).flatMap(\.episodes) {
-                images.append(TMDBImage(episode.info?.stillPath, .still))
+                images.append(RemoteImage(episode.info?.stillPath, .still))
             }
-            var seen: Set<TMDBImage> = []
+            var seen: Set<RemoteImage> = []
             return images.compactMap { $0 }.filter { seen.insert($0).inserted }
         }
     }
@@ -203,27 +269,38 @@ public actor Metadata {
             try db.execute(
                 sql: """
                     UPDATE titleMatch SET title = NULL, releaseYear = NULL, overview = NULL,
-                        posterPath = NULL, backdropPath = NULL
-                    WHERE checked < ? AND title IS NOT NULL
+                        posterPath = NULL, backdropPath = NULL, rating = NULL
+                    WHERE checked < ? AND title IS NOT NULL AND titleID LIKE 'tmdb:%'
                     """, arguments: [oldest])
             try db.execute(
                 sql: """
                     DELETE FROM episodeInfo WHERE EXISTS (SELECT 1 FROM seasonInfo WHERE checked < ?
-                        AND seasonInfo.tmdbID = episodeInfo.tmdbID AND number = episodeInfo.season)
+                        AND seasonInfo.titleID = episodeInfo.titleID AND number = episodeInfo.season)
+                        AND titleID LIKE 'tmdb:%'
                     """, arguments: [oldest])
-            try db.execute(sql: "DELETE FROM seasonInfo WHERE checked < ?", arguments: [oldest])
+            try db.execute(sql: "DELETE FROM seasonInfo WHERE checked < ? AND titleID LIKE 'tmdb:%'", arguments: [oldest])
         }
     }
 
     // MARK: - Choosing by hand
 
-    public func search(_ kind: TitleKind, _ title: String, year: Int?) async throws -> [TMDBTitle] {
-        guard let client else { throw TMDBError.invalidKey }
-        return try await client.search(kind, title, year: year)
+    /// Asks the best service first, and the others only if that one has nothing.
+    public func search(_ kind: TitleKind, _ title: String, year: Int?) async throws -> [FoundTitle] {
+        var problem: (any Error)?
+        for client in MetadataService.order(for: kind).compactMap({ clients[$0] }) {
+            do {
+                let found = try await client.search(kind, title, year: year)
+                // TVmaze cannot search by year.
+                let sameYear = found.filter { $0.year == year }
+                if !found.isEmpty { return sameYear.isEmpty ? found : sameYear }
+            } catch let error as MetadataError { problem = error }
+        }
+        if let problem { throw problem }
+        return []
     }
 
     /// Uses this title from now on, or none at all. Automatic matching leaves it alone.
-    public func choose(_ title: TMDBTitle?, for key: TitleKey) async throws {
+    public func choose(_ title: FoundTitle?, for key: TitleKey) async throws {
         try await change(key) { match in
             match.source = .manual
             match.isConfident = title != nil
@@ -241,9 +318,9 @@ public actor Metadata {
                 try TitleMatch.find(key.kind, key.groupingKey, key.year, in: db)
                 ?? TitleMatch(kind: key.kind, groupingKey: key.groupingKey, year: key.year, source: .none)
             var matches = [match]
-            if key.kind == .show, let id = match.tmdbID, match.isConfident {
+            if key.kind == .show, let id = match.titleID, match.isConfident {
                 matches = try TitleMatch
-                    .filter(Column("kind") == key.kind.rawValue && Column("tmdbID") == id && Column("isConfident"))
+                    .filter(Column("kind") == key.kind.rawValue && Column("titleID") == id && Column("isConfident"))
                     .fetchAll(db)
             }
             for old in matches {
@@ -258,4 +335,8 @@ public actor Metadata {
             try LibrarySync.run(db)
         }
     }
+}
+
+extension MetadataService {
+    fileprivate func isFresh(_ checked: Date, _ now: Date) -> Bool { now.timeIntervalSince(checked) < freshFor }
 }

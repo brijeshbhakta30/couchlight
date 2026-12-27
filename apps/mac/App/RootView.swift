@@ -37,12 +37,17 @@ struct RootView: View {
         }
         .sheet(isPresented: $navigator.showsFolders) { FoldersView().environment(\.theme, theme) }
         .sheet(item: $navigator.matching) { MatchView(title: $0).environment(\.theme, theme) }
+        .sheet(item: $navigator.describing) { MovieView(movie: $0).environment(\.theme, theme) }
         .sheet(item: $navigator.merging) { MergeView(show: $0).environment(\.theme, theme) }
         .sheet(item: $navigator.splitting) { SplitView(show: $0).environment(\.theme, theme) }
         .sheet(item: $subtitleSearch.target) { SubtitleSearchView(target: $0).environment(\.theme, theme) }
         .modifier(
             LibraryAlert(
                 isActive: !navigator.hasSheet && subtitleSearch.target == nil))
+        .modifier(
+            LookUpQuestion(
+                isActive: !navigator.hasSheet && subtitleSearch.target == nil && !player.hasVideo
+                    && library.message == nil && library.outline.fileCount > 0))
         .onChange(of: library.outline) { navigator.checkShow() }
     }
 }

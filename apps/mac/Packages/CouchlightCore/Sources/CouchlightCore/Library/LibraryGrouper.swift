@@ -80,9 +80,9 @@ public struct GroupedLibrary: Equatable, Sendable {
 
 extension GroupedLibrary {
     /// Joins the shows that have the same number. The first keeps its name and place.
-    func merging(_ numbers: [ID: Int]) -> GroupedLibrary {
+    func merging<Number: Hashable>(_ numbers: [ID: Number]) -> GroupedLibrary {
         var merged: [Show] = []
-        var places: [Int: Int] = [:]
+        var places: [Number: Int] = [:]
         for show in shows {
             if let number = numbers[show.id], let place = places[number] {
                 merged[place] = merged[place].joined(with: show)

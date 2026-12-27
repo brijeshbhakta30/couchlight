@@ -62,6 +62,7 @@ struct ShowView: View {
                 }
                 QualityBadges(quality: show.quality)
             }
+            Rating(match: show.match)
             if let overview = show.match?.overview {
                 Text(overview).lineLimit(5).frame(maxWidth: 640, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -72,7 +73,7 @@ struct ShowView: View {
                     Button("Choose Match") { navigator.matching = .show(show) }
                         .buttonStyle(SurfaceButtonStyle())
                         .selectionOutline(navigator.selection == .match, cornerRadius: 8)
-                        .help("Find this show on TMDB, for artwork and descriptions")
+                        .help("Find this show online, for artwork and descriptions")
                 }
             }
         }
@@ -87,11 +88,11 @@ struct ShowView: View {
 
     /// Looked for, but not found with enough certainty.
     private var needsMatch: Bool {
-        ArtworkModel.shared.hasKey && show.match?.source == .some(.none)
+        ArtworkModel.shared.canLookUp && show.match?.source == .some(.none)
     }
 
     @ViewBuilder private var backdrop: some View {
-        if let picture = ArtworkSource.tmdb(show.match?.backdropPath, .backdrop) {
+        if let picture = ArtworkSource.online(show.match?.backdropPath, .backdrop) {
             ArtworkImage([picture], pixels: 2000) { Color.clear }
                 .frame(height: 460)
                 .overlay {
@@ -241,11 +242,11 @@ private struct VideoRow: View {
         var parts = [isAvailable ? details : "Not connected"]
         if state?.isWatched == true { parts.append("Watched") }
         parts += files.first?.quality.badges ?? []
-        return parts.joined(separator: ", ")
+        return parts.joined(separator: ", ").replacing("★", with: "Rated")
     }
 
     private var still: some View {
-        ArtworkImage([.tmdb(info?.stillPath, .still), .frame(of: files)], pixels: 400) {
+        ArtworkImage([.online(info?.stillPath, .still), .frame(of: files)], pixels: 400) {
             theme.surface.overlay {
                 if !isHovered {
                     Image(systemName: "film").font(.title2).foregroundStyle(theme.mutedText.opacity(0.6))
@@ -270,6 +271,7 @@ private struct VideoRow: View {
         if let state, state.progress != nil {
             parts.append("\(TitleCard.length(state.duration - state.position)) left")
         }
+        if let rating = info?.rating { parts.append(Rating.text(rating)) }
         if files.count > 1 { parts.append("\(files.count) versions") }
         return parts.joined(separator: " · ")
     }

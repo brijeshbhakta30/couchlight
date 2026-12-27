@@ -11,7 +11,7 @@ struct NextEpisodeCard: View {
         let seconds = Int((player.countdown ?? 0).rounded(.up))
         HStack(spacing: 14) {
             ArtworkImage(
-                [.tmdb(next.episode.info?.stillPath, .still), .tmdb(next.show.match?.backdropPath, .backdrop)],
+                [.online(next.episode.info?.stillPath, .still), .online(next.show.match?.backdropPath, .backdrop)],
                 pixels: 400
             ) { theme.surface.overlay { Image(systemName: "film").foregroundStyle(theme.mutedText) } }
             .frame(width: 128, height: 72)
