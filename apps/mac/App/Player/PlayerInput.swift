@@ -53,7 +53,15 @@ enum PlayerInput {
         guard isForPlayer(event) else { return false }
         let player = PlayerModel.shared
         guard player.hasVideo else { return pressInLibrary(event) }
+        if player.countdown != nil, [Key.return, Key.enter].contains(event.keyCode) {
+            player.playNext()
+            return true
+        }
         if event.keyCode == Key.escape {
+            if player.countdown != nil {
+                player.declineNext()
+                return true
+            }
             if PlayerWindow.isFullScreen { PlayerWindow.toggleFullScreen() } else { player.stop() }
             return true
         }

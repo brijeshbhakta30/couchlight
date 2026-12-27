@@ -53,6 +53,14 @@ final class PlayerModel {
     private(set) var shape = PictureShape.original
     private(set) var zoom = 1.0
 
+    /// The episode after this one, if there is one.
+    private(set) var nextEpisode: LibraryOutline.EpisodeInShow?
+    /// Seconds until the next episode starts by itself. `nil` while it is not being offered.
+    private(set) var countdown: Double?
+    /// Finds the episode after a video. Set by the library.
+    @ObservationIgnored var findNextEpisode: ((URL) -> LibraryOutline.EpisodeInShow?)?
+    @ObservationIgnored var playEpisode: ((LibraryOutline.EpisodeInShow) -> Void)?
+
     let subtitles = SubtitleModel()
     /// `nil` only if the engine could not start, in which case `errorMessage` says so.
     @ObservationIgnored let engine: AetherEngine?
@@ -75,6 +83,8 @@ final class PlayerModel {
     @ObservationIgnored private var markedSubtitleTime: Double?
     /// What is known about this video from last time. `nil` while it is not being recorded.
     @ObservationIgnored private var session: WatchHistory.Session?
+    @ObservationIgnored private var countingDown: Task<Void, Never>?
+    @ObservationIgnored private var hasDeclinedNext = false
     @ObservationIgnored private var regularSaving: Task<Void, Never>?
     /// Held only while a video is playing. See `updateActivity()`.
     @ObservationIgnored private var playbackActivity: (any NSObjectProtocol)?
@@ -139,6 +149,9 @@ final class PlayerModel {
         loopEnd = nil
         shape = .original
         zoom = 1
+        stopCountdown()
+        hasDeclinedNext = false
+        nextEpisode = findNextEpisode?(url)
         if remembersFiles { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
         startLoading { [weak self] in
             guard let self else { return }
@@ -207,7 +220,7 @@ final class PlayerModel {
         } catch is CancellationError {
             // A newer file replaced this one before it finished loading.
         } catch {
-            if current == generation { fail(error.localizedDescription) }
+            if current == generation { fail(error.localizedDescription, error) }
         }
         return false
     }
@@ -222,9 +235,62 @@ final class PlayerModel {
         seeking = nil
         seekTarget = nil
         engine?.stop()
+        stopCountdown()
+        nextEpisode = nil
         url = nil
         errorMessage = nil
         progressSaved?()
+    }
+
+    // MARK: - Next episode
+
+    static let countdownLength = 10.0
+    static let playsNextKey = "playsNextEpisode"
+
+    private var playsNextByItself: Bool {
+        UserDefaults.standard.object(forKey: Self.playsNextKey) as? Bool ?? true
+    }
+
+    /// Offers the next episode for the last ten seconds, or for ten seconds if there are fewer left.
+    private func offerNext() {
+        let isAtEnd = state == .ended || (isPlaying && duration > 0 && duration - position <= Self.countdownLength)
+        guard isAtEnd, nextEpisode != nil, !hasDeclinedNext, !repeats, loopEnd == nil, playsNextByItself
+        else {
+            // Going back into the video withdraws the offer.
+            if countdown != nil, state != .ended, seekTarget != nil || duration - position > Self.countdownLength + 1 {
+                stopCountdown()
+            }
+            return
+        }
+        guard countingDown == nil else { return }
+        countdown = Self.countdownLength
+        countingDown = Task {
+            let step = 0.1
+            while let left = countdown, left > 0 {
+                try? await Task.sleep(for: .seconds(step))
+                if Task.isCancelled { return }
+                if isPlaying || state == .ended { countdown = left - step }
+            }
+            playNext()
+        }
+    }
+
+    private func stopCountdown() {
+        countingDown?.cancel()
+        countingDown = nil
+        countdown = nil
+    }
+
+    func declineNext() {
+        hasDeclinedNext = true
+        stopCountdown()
+    }
+
+    func playNext() {
+        guard let nextEpisode else { return show("No next episode") }
+        stopCountdown()
+        playEpisode?(nextEpisode)
+        show("\(nextEpisode.show.name) \(nextEpisode.label)")
     }
 
     // MARK: - Watch history
@@ -635,8 +701,15 @@ final class PlayerModel {
     private static func rounded(_ seconds: Double) -> Double { (seconds * 100).rounded() / 100 }
 
     /// The engine's messages are written for developers, so they only go to the log.
-    private func fail(_ details: String) {
-        errorMessage = "This file could not be played. It may be damaged or in an unsupported format."
+    private func fail(_ details: String, _ error: Error? = nil) {
+        errorMessage = "This file could not be played."
+        let current = generation
+        if let url {
+            Task {
+                let reason = await PlaybackProblem.explain(url, error)
+                if current == generation { errorMessage = reason }
+            }
+        }
         Self.log.error("Playback failed: \(details, privacy: .private)")
     }
 
@@ -647,6 +720,7 @@ final class PlayerModel {
         if let start = loopStart, let end = loopEnd, isPlaying, seekTarget == nil, time >= end {
             seek(to: start, exact: true)
         }
+        offerNext()
     }
 
     private func stateChanged(to newState: PlaybackState) {
@@ -663,6 +737,7 @@ final class PlayerModel {
         if isPlaying != wasPlaying { saveRegularly() }
         if newState == .paused || newState == .ended { saveProgress() }
         busyChanged?(newState == .playing || newState == .loading)
+        offerNext()
         if newState == .ended, repeats || loopEnd != nil {
             let start = loopEnd == nil ? 0 : loopStart ?? 0
             // Let the engine finish ending before loading again.

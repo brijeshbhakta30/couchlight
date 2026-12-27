@@ -27,6 +27,7 @@ struct PlayerMenus: Commands {
             CommandButton(.playPause)
             CommandButton(.stop)
             Divider()
+            CommandButton(.nextEpisode)
             CommandButton(.previousFile)
             CommandButton(.nextFile)
             Divider()

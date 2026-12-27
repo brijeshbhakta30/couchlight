@@ -7,7 +7,7 @@
     ///
     ///     Couchlight --database=/tmp/test.sqlite --library=folder [--watch=20] [--list]
     ///         [--screens=folder] [--scroll]
-    ///         [--history=play|resume|drive]
+    ///         [--history=play|resume|drive|next]
     ///
     /// - `--database` is required, so a check never touches the real library.
     /// - `--watch` stays open for a while and prints every change, for unplugging drives.
@@ -47,6 +47,7 @@
                 switch part {
                 case "play": await playUntilKilled()
                 case "drive": await playUntilEjected()
+                case "next": await checkNextEpisode()
                 default: await checkHistory()
                 }
                 return NSApp.terminate(nil)
@@ -268,6 +269,45 @@
             while true {
                 print("at \(player.position)")
                 try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+
+        private static func checkNextEpisode() async {
+            guard let show = longShow, let first = model.outline.firstEpisode(of: show) else { return }
+            func open() async {
+                player.stop()
+                model.playBest(of: first.episode.files, fromBeginning: true)
+                await waitUntil { player.position > 0.3 && player.isPlaying }
+                player.seek(to: player.duration - 9, exact: true)
+            }
+            let name = first.episode.files.first?.name
+            await open()
+            await expect("the next episode is offered") { player.countdown != nil }
+            if let folder = value(of: "--screens") {
+                try? await Task.sleep(for: .seconds(1))
+                await picture("next", in: URL(filePath: folder))
+            }
+            press(.escape)
+            await expect("Esc declines it") { player.countdown == nil && player.hasVideo }
+            await waitUntil(seconds: 15) { player.state == .ended }
+            try? await Task.sleep(for: .seconds(1))
+            await expect("and it stays declined at the end") { player.countdown == nil && player.fileName == name }
+            await open()
+            await waitUntil { player.countdown != nil }
+            player.seek(to: 5)
+            await expect("going back withdraws the offer") { player.countdown == nil }
+            await open()
+            await waitUntil { player.countdown != nil }
+            press(.return)
+            await expect("Return plays it") { player.fileName != name && player.isPlaying }
+            await open()
+            await waitUntil { player.countdown != nil }
+            let began = ContinuousClock.now
+            await waitUntil(seconds: 14) { player.fileName != name && player.isPlaying }
+            print("  started by itself after \(ContinuousClock.now - began): \(player.fileName != name ? "ok" : "FAILED")")
+            await waitUntil(seconds: 3) { model.outline.shows.first { $0.id == show.id }?.seasons[0].episodes[0].state?.isWatched == true }
+            await expect("the finished one is watched") {
+                model.outline.shows.first { $0.id == show.id }?.seasons[0].episodes[0].state?.isWatched == true
             }
         }
 

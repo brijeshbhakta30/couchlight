@@ -49,6 +49,8 @@ extension PlayerCommand {
         title: "Next Video in Folder", shortcuts: [.init(.rightArrow, .command)]
     ) { $0.openNeighbour(1) }
 
+    static let nextEpisode = Self(title: "Next Episode", shortcuts: [.init("n")]) { $0.playNext() }
+
     static let back = skip(-10, "Back 10 Seconds", [.init(.leftArrow), .init(.leftArrow, [.command, .option])])
     static let forward = skip(
         10, "Forward 10 Seconds", [.init(.rightArrow), .init(.rightArrow, [.command, .option])])
@@ -195,7 +197,7 @@ extension PlayerCommand {
     static let sections: [(title: String, commands: [PlayerCommand])] = [
         (
             "Playback",
-            [playPause, stop, previousFile, nextFile] + jumps + [jumpToTime] + frames + chapters
+            [playPause, stop, nextEpisode, previousFile, nextFile] + jumps + [jumpToTime] + frames + chapters
                 + speeds + loops
         ),
         ("Audio", volumes + [mute, nextAudioTrack] + audioDelays),

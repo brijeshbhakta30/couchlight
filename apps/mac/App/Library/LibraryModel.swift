@@ -65,6 +65,11 @@ final class LibraryModel {
         let player = PlayerModel.shared
         player.history = history
         player.progressSaved = { [weak self] in self?.showHistory() }
+        player.findNextEpisode = { [weak self] url in
+            guard let outline = self?.outline else { return nil }
+            return outline.file(at: url).flatMap(outline.episode)
+        }
+        player.playEpisode = { [weak self] in self?.playBest(of: $0.episode.files) }
         player.driveLost = { [weak self] name, isEjecting in
             // An eject can still be refused, for example because another app uses the drive.
             self?.message =

@@ -31,6 +31,14 @@ struct PlayerView: View {
         .overlay(alignment: .topLeading) { backButton }
         .overlay { message }
         .overlay(alignment: .topTrailing) { notice }
+        .overlay(alignment: .bottomTrailing) {
+            if let next = player.nextEpisode, player.countdown != nil {
+                NextEpisodeCard(player: player, next: next)
+                    .padding(20)
+                    .padding(.bottom, showsControls ? 90 : 0)
+                    .onHover { isOverControls = $0 }
+            }
+        }
         .background(.black)
         .onContinuousHover { phase in
             switch phase {
@@ -123,7 +131,7 @@ struct PlayerView: View {
 
     @ViewBuilder private var message: some View {
         if let error = player.errorMessage {
-            Text(error).padding().background(.regularMaterial, in: .rect(cornerRadius: 8))
+            PlaybackProblemView(message: error, url: player.url)
         } else if player.state == .loading || player.state == .idle {
             ProgressView().environment(\.colorScheme, .dark)
         }
@@ -204,6 +212,7 @@ private struct ShortcutList: View {
                 Section("Library") {
                     row("Move around", "← → ↑ ↓")
                     row("Open or play", "Return")
+                    row("Play the next episode when offered", "Return")
                     row("Leave full screen, the video or a show", "Esc")
                 }
             }
