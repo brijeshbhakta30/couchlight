@@ -4,11 +4,11 @@ import SwiftUI
 
 /// Somewhere a picture can come from.
 enum ArtworkSource: Hashable, Sendable {
-    case tmdb(TMDBImage)
+    case online(RemoteImage)
     case frame(FrameGrabber.Source)
 
-    static func tmdb(_ path: String?, _ size: TMDBImage.Size) -> ArtworkSource? {
-        TMDBImage(path, size).map(ArtworkSource.tmdb)
+    static func online(_ path: String?, _ size: RemoteImage.Size) -> ArtworkSource? {
+        RemoteImage(path, size).map(ArtworkSource.online)
     }
 
     static func frame(of files: [MediaFile]) -> ArtworkSource? {
@@ -21,13 +21,16 @@ struct ArtworkImage<Placeholder: View>: View {
     let sources: [ArtworkSource]
     /// The longest side it is shown at, in pixels. Larger pictures are made smaller as they are read.
     let pixels: Int
+    /// Written over the picture, for one that does not say its title the way a poster does.
+    let caption: String?
     @ViewBuilder let placeholder: Placeholder
     @State private var loaded: (sources: [ArtworkSource], image: CGImage)?
     @State private var artwork = ArtworkModel.shared
 
-    init(_ sources: [ArtworkSource?], pixels: Int, @ViewBuilder placeholder: () -> Placeholder) {
+    init(_ sources: [ArtworkSource?], pixels: Int, caption: String? = nil, @ViewBuilder placeholder: () -> Placeholder) {
         self.sources = sources.compactMap { $0 }
         self.pixels = pixels
+        self.caption = caption
         self.placeholder = placeholder()
     }
 
@@ -43,6 +46,7 @@ struct ArtworkImage<Placeholder: View>: View {
                 Color.clear
                     .overlay { Image(decorative: image, scale: 1).resizable().scaledToFill() }
                     .clipped()
+                    .overlay(alignment: .bottom) { if let caption { Caption(text: caption) } }
             } else {
                 placeholder
             }
@@ -51,6 +55,23 @@ struct ArtworkImage<Placeholder: View>: View {
             guard let image = await ArtworkCache.load(sources, pixels), !Task.isCancelled else { return }
             loaded = (sources, image)
         }
+    }
+}
+
+private struct Caption: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(.title3, design: .serif, weight: .semibold))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.leading)
+            .lineLimit(5)
+            .minimumScaleFactor(0.7)
+            .padding(12)
+            .padding(.top, 60)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
     }
 }
 
@@ -89,7 +110,7 @@ enum ArtworkCache {
             let artwork = ArtworkModel.shared
             let file: URL? =
                 switch source {
-                case .tmdb(let image): await artwork.images.file(for: image)
+                case .online(let image): await artwork.images.file(for: image)
                 case .frame(let frame): await artwork.frames?.file(for: frame)
                 }
             guard !Task.isCancelled else { return nil }

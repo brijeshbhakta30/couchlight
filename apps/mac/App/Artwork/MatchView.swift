@@ -1,12 +1,12 @@
 import CouchlightCore
 import SwiftUI
 
-/// Chooses by hand which of TMDB's titles a show or movie is.
+/// Chooses by hand which of the titles found online a show or movie is.
 struct MatchView: View {
     let title: LibraryOutline.Title
     @State private var text = ""
     @State private var year = ""
-    @State private var results: [TMDBTitle] = []
+    @State private var results: [FoundTitle] = []
     @State private var note: String?
     @State private var isSearching = false
     @State private var search: Task<Void, Never>?
@@ -56,11 +56,11 @@ struct MatchView: View {
         }
     }
 
-    private func row(_ result: TMDBTitle) -> some View {
-        let isCurrent = result.id == title.match?.tmdbID
+    private func row(_ result: FoundTitle) -> some View {
+        let isCurrent = result.id == title.match?.titleID
         return Button { choose(result) } label: {
             HStack(alignment: .top, spacing: 14) {
-                ArtworkImage([.tmdb(result.posterPath, .smallPoster)], pixels: 200) {
+                ArtworkImage([.online(result.posterPath, .smallPoster)], pixels: 200) {
                     theme.surface.overlay { Image(systemName: "film").foregroundStyle(theme.mutedText) }
                 }
                 .frame(width: 60, height: 90)
@@ -89,7 +89,7 @@ struct MatchView: View {
         .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
     }
 
-    private func choose(_ result: TMDBTitle?) {
+    private func choose(_ result: FoundTitle?) {
         ArtworkModel.shared.choose(result, for: title.key)
         dismiss()
     }
@@ -107,7 +107,7 @@ struct MatchView: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 results = []
-                note = "TMDB could not be reached. Check your connection, and your key in Settings."
+                note = "Nothing could be reached. Check your connection, and what is turned on in Settings."
             }
             isSearching = false
         }
@@ -129,8 +129,8 @@ struct MatchButton: View {
     let title: LibraryOutline.Title
 
     var body: some View {
-        if ArtworkModel.shared.hasKey {
-            Button(title.match?.tmdbID == nil ? "Choose Match…" : "Fix Match…") {
+        if ArtworkModel.shared.canLookUp {
+            Button(title.match?.titleID == nil ? "Choose Match…" : "Fix Match…") {
                 LibraryNavigator.shared.matching = title
             }
         }

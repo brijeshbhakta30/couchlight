@@ -25,6 +25,11 @@ struct PlayerMenus: Commands {
                 LibraryNavigator.shared.goHome()
             }
             .keyboardShortcut("l")
+            Button("About This Movie") {
+                LibraryNavigator.shared.describing = LibraryNavigator.shared.selectedMovie
+            }
+            .keyboardShortcut("i")
+            .disabled(player.hasVideo || LibraryNavigator.shared.selectedMovie == nil)
         }
         CommandMenu("Playback") {
             CommandButton(.playPause)

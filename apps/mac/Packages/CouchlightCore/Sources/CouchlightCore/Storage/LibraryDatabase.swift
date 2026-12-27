@@ -177,6 +177,48 @@ public struct LibraryDatabase: Sendable {
                 t.primaryKey(["groupingKey", "year"])
             }
         }
+        migrator.registerMigration("7 more services") { db in
+            // A number is no longer enough to name a title: "tmdb:7" and "tvmaze:7" are different shows.
+            try db.alter(table: "titleMatch") { t in
+                t.add(column: "titleID", .text)
+                t.add(column: "rating", .double)
+                t.add(column: "pageURL", .text)
+                t.add(column: "asked", .text).notNull().defaults(to: "tmdb")
+            }
+            try db.execute(sql: "UPDATE titleMatch SET titleID = 'tmdb:' || tmdbID WHERE tmdbID IS NOT NULL")
+            try db.alter(table: "titleMatch") { $0.drop(column: "tmdbID") }
+            try db.create(table: "newSeasonInfo") { t in
+                t.column("titleID", .text).notNull()
+                t.column("number", .integer).notNull()
+                t.column("title", .text)
+                t.column("overview", .text)
+                t.column("posterPath", .text)
+                t.column("checked", .datetime).notNull()
+                t.primaryKey(["titleID", "number"])
+            }
+            try db.create(table: "newEpisodeInfo") { t in
+                t.column("titleID", .text).notNull()
+                t.column("season", .integer).notNull()
+                t.column("number", .integer).notNull()
+                t.column("title", .text)
+                t.column("overview", .text)
+                t.column("stillPath", .text)
+                t.column("airDate", .text)
+                t.column("rating", .double)
+                t.primaryKey(["titleID", "season", "number"])
+            }
+            try db.execute(
+                sql: """
+                    INSERT INTO newSeasonInfo
+                        SELECT 'tmdb:' || tmdbID, number, title, overview, posterPath, checked FROM seasonInfo;
+                    INSERT INTO newEpisodeInfo
+                        SELECT 'tmdb:' || tmdbID, season, number, title, overview, stillPath, airDate, NULL
+                        FROM episodeInfo;
+                    """)
+            for table in ["seasonInfo", "episodeInfo"] { try db.drop(table: table) }
+            try db.rename(table: "newSeasonInfo", to: "seasonInfo")
+            try db.rename(table: "newEpisodeInfo", to: "episodeInfo")
+        }
         return migrator
     }
 }

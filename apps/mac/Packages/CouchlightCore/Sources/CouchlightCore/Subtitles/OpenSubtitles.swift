@@ -88,13 +88,13 @@ public actor OpenSubtitles {
     public init(
         key: String, login: Login? = nil, userAgent: String,
         api: URL = URL(string: "https://api.opensubtitles.com/api/v1/")!,
-        session: URLSession = TMDBClient.makeSession()
+        session: URLSession? = nil
     ) {
         self.key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         self.login = login
         self.userAgent = userAgent
         self.api = api
-        self.session = session
+        self.session = session ?? MetadataRequests.makeSession()
     }
 
     // MARK: - Asking

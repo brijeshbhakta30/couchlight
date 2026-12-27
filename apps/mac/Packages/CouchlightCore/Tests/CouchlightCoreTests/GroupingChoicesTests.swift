@@ -93,7 +93,7 @@ private final class Fixture {
     try await fixture.database.writer.write { db in
         for key in ["tv series", "tvseries"] {
             var match = TitleMatch(kind: .show, groupingKey: key, year: nil, source: .auto)
-            (match.tmdbID, match.isConfident) = (7, true)
+            (match.titleID, match.isConfident) = (MetadataID(.tvmaze, 7), true)
             try match.insert(db)
         }
         try LibrarySync.run(db)

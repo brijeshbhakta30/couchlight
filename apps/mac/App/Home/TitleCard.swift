@@ -18,8 +18,14 @@ struct TitleCard: View {
             navigator.open(title)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                ArtworkImage([.tmdb(title.match?.posterPath, .poster)], pixels: 600) {
-                    Placeholder(title: title.name)
+                ArtworkImage([.online(title.match?.posterPath, .poster)], pixels: 600) {
+                    if case .movie(let movie) = title {
+                        ArtworkImage([.frame(of: movie.files)], pixels: 640, caption: title.name) {
+                            Placeholder(title: title.name)
+                        }
+                    } else {
+                        Placeholder(title: title.name)
+                    }
                 }
                     .aspectRatio(2 / 3, contentMode: .fit)
                     .clipShape(.rect(cornerRadius: 10))
@@ -48,7 +54,9 @@ struct TitleCard: View {
                 WatchedMenu(files: show.files, isWatched: show.isWatched, hasHistory: show.hasHistory)
                 Divider()
                 GroupingMenu(show: show)
-            case .movie(let movie): FileMenu(files: movie.files, state: movie.state)
+            case .movie(let movie):
+                Button("About This Movie") { navigator.describing = movie }
+                FileMenu(files: movie.files, state: movie.state)
             }
             MatchButton(title: title)
         }
@@ -56,7 +64,7 @@ struct TitleCard: View {
         .accessibilityLabel(title.name)
         .accessibilityValue(
             ([isAvailable ? details : "Not connected"] + (title.isWatched ? ["Watched"] : [])
-                + (title.quality?.badges ?? [])).joined(separator: ", "))
+                + (title.quality?.badges ?? [])).joined(separator: ", ").replacing("★", with: "Rated"))
         .accessibilityAddTraits(navigator.selection == item ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -71,6 +79,7 @@ struct TitleCard: View {
                 parts.append(Self.length(duration))
             }
         }
+        if let rating = title.match?.rating { parts.append(Rating.text(rating)) }
         return parts.joined(separator: " · ")
     }
 

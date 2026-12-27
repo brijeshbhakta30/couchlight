@@ -298,15 +298,17 @@ footer p + p { margin-top:.75rem } footer p { max-width:44rem }
 <section style="padding-top:0">
   <div class="wrap">
     <h2>What you watch stays with you</h2>
-    <p class="lede">There is no Couchlight account and no tracking. Two optional services can add artwork and subtitles. Each is off until you enter your own key.</p>
+    <p class="lede">There is no Couchlight account and no tracking. Descriptions, ratings and pictures come from the services below, and none of them is used until you say so.</p>
     <table class="sent">
       <thead><tr><th scope="col">Service</th><th scope="col">What it is sent</th><th scope="col">When</th></tr></thead>
       <tbody>
-        <tr><th scope="row">TMDB</th><td>Titles, years, and season and episode numbers</td><td>To find posters and descriptions</td></tr>
-        <tr><th scope="row">OpenSubtitles</th><td>The same, plus the file’s name, a fingerprint of the file and the language</td><td>Only when you search for subtitles</td></tr>
+        <tr><th scope="row">TVmaze</th><td>Titles of your shows</td><td>If you allow it when asked</td></tr>
+        <tr><th scope="row">Wikipedia</th><td>Titles and years of your movies</td><td>If you allow it when asked</td></tr>
+        <tr><th scope="row">TMDB</th><td>Titles, years, and season and episode numbers</td><td>If you add a free key, for movie posters</td></tr>
+        <tr><th scope="row">OpenSubtitles</th><td>The same as TMDB, plus the file’s name, a fingerprint of the file and the language</td><td>If you add a free key, and only when you search</td></tr>
       </tbody>
     </table>
-    <p class="muted" style="margin-top:1.25rem">Nothing else about your library is sent, and neither service sees your folders. Your keys are kept in the Mac’s Keychain.</p>
+    <p class="muted" style="margin-top:1.25rem">Nothing else about your library is sent, and no service sees your folders. Your keys are kept in the Mac’s Keychain.</p>
   </div>
 </section>
 
@@ -325,6 +327,7 @@ footer p + p { margin-top:.75rem } footer p { max-width:44rem }
 
 <footer><div class="wrap">
   <p><a href="https://github.com/brijeshbhakta30/couchlight">Couchlight on GitHub</a>. Free under the MIT licence, and built with AetherEngine and FFmpeg (LGPL).</p>
+  <p>Show information comes from <a href="https://www.tvmaze.com">TVmaze</a> and movie descriptions from <a href="https://en.wikipedia.org">Wikipedia</a>, both under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
   <p>Couchlight uses the TMDB API but is not endorsed or certified by <a href="https://www.themoviedb.org">TMDB</a>. The shows and artwork on this page are made up.</p>
 </div></footer>
 

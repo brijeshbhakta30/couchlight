@@ -65,7 +65,7 @@ final class SubtitleSearch {
         #if DEBUG
             // Checks talk to a stand-in, and never touch the real key.
             if let server = Self.argument("--opensubtitles").flatMap(URL.init) {
-                client = OpenSubtitles(key: "test", userAgent: Self.userAgent, api: server)
+                client = OpenSubtitles(key: "test", userAgent: AppInfo.userAgent, api: server)
                 return access = .ready(account: nil)
             }
             if Self.argument("--database") != nil { return access = .missing }
@@ -75,7 +75,7 @@ final class SubtitleSearch {
         }.value
         guard let key else { return access = .missing }
         let login = account.flatMap(Self.login)
-        client = OpenSubtitles(key: key, login: login, userAgent: Self.userAgent)
+        client = OpenSubtitles(key: key, login: login, userAgent: AppInfo.userAgent)
         access = .ready(account: login?.name)
     }
 
@@ -88,7 +88,7 @@ final class SubtitleSearch {
         let before = access
         access = .checking
         let login = name.isEmpty ? nil : OpenSubtitles.Login(name: name, password: password)
-        let client = OpenSubtitles(key: key, login: login, userAgent: Self.userAgent)
+        let client = OpenSubtitles(key: key, login: login, userAgent: AppInfo.userAgent)
         do {
             try await client.check()
             try await Task.detached {
@@ -120,10 +120,6 @@ final class SubtitleSearch {
         return parts.count == 2 ? OpenSubtitles.Login(name: parts[0], password: parts[1]) : nil
     }
 
-    private static var userAgent: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        return "\(AppInfo.displayName) v\(version ?? "0")"
-    }
 
     // MARK: - Searching
 

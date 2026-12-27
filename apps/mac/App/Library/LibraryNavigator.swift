@@ -30,7 +30,9 @@ final class LibraryNavigator {
     /// The show being joined to another, or taken apart.
     var merging: LibraryOutline.Show?
     var splitting: LibraryOutline.Show?
-    var hasSheet: Bool { showsFolders || matching != nil || merging != nil || splitting != nil }
+    /// The movie whose description is shown.
+    var describing: LibraryOutline.Movie?
+    var hasSheet: Bool { describing != nil || showsFolders || matching != nil || merging != nil || splitting != nil }
 
     private(set) var isSearching = false
     var searchText = ""
@@ -148,6 +150,19 @@ final class LibraryNavigator {
         case .extra(let id):
             if let file = season?.unnumbered.first(where: { $0.rowID == id }) { library.play(file) }
         }
+    }
+
+    /// The movie that the arrow keys have selected. A show has a page of its own instead.
+    var selectedMovie: LibraryOutline.Movie? {
+        let next: LibraryOutline.UpNext?
+        switch selection {
+        case .recent(let id), .title(let id): return library.outline.movies.first { $0.id == id }
+        case .hero: next = library.outline.continueWatching.first
+        case .continuing(let id): next = library.outline.continueWatching.first { $0.id == id }
+        default: return nil
+        }
+        guard case .movie(let movie) = next?.title else { return nil }
+        return movie
     }
 
     func playMain() {

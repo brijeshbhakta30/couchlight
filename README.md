@@ -12,7 +12,7 @@ Point it at the folders you already have. `TvSeries.S01` and `TvSeries.S02` beco
 - Remembers where you stopped in every video, and offers the next episode. Unplugging a drive does not lose your history.
 - Plays MKV, MP4, MOV, AVI, WebM, WMV, MPEG, TS and RMVB, up to 4K with HDR10 and Dolby Vision.
 - Finds subtitles beside your videos, searches OpenSubtitles for more, and fixes their timing.
-- Adds posters and descriptions from TMDB.
+- Adds posters, descriptions and ratings for shows, and descriptions for movies, with no key or account. Movie posters and ratings need a free TMDB key.
 - Uses VLC's keyboard shortcuts, and works without a mouse. Press ⌘/ to see them.
 - Has six colour themes.
 
@@ -32,11 +32,11 @@ Or allow it in Terminal, in place of steps 2 and 3:
 xattr -dr com.apple.quarantine /Applications/Couchlight.app
 ```
 
-## Artwork and subtitle search
+## Optional keys
 
-Both are optional and need a free key of your own. Enter it in **Settings**; it is kept in your Mac's Keychain.
+Two extras need a free key of your own. Enter it in **Settings**; it is kept in your Mac's Keychain.
 
-- **Artwork:** an API key from [TMDB](https://www.themoviedb.org/settings/api).
+- **Movie posters and ratings:** an API key from [TMDB](https://www.themoviedb.org/settings/api).
 - **Subtitle search:** an API key from [OpenSubtitles](https://www.opensubtitles.com/consumers). Downloads are limited each day, and a free account raises the limit.
 
 ## Privacy
@@ -45,8 +45,10 @@ There are no analytics and no Couchlight account.
 
 | Service | What it is sent | When |
 |---|---|---|
-| TMDB | Titles, years, and season and episode numbers | After you add a key, to find artwork |
-| OpenSubtitles | The same, plus the filename, a hash of the file and the language | Only when you search for subtitles |
+| TVmaze | Titles of shows | If you allow it when asked |
+| Wikipedia | Titles and years of movies | If you allow it when asked |
+| TMDB | Titles, years, and season and episode numbers | After you add a key |
+| OpenSubtitles | Titles, years, and season and episode numbers, plus the filename, a hash of the file and the language | Only when you search for subtitles |
 
 Folder paths are never sent.
 
@@ -87,5 +89,7 @@ SIGN_IDENTITY=- apps/mac/Scripts/build-release.sh 0.1.0
 ## Licences
 
 Couchlight is [MIT](LICENSE). It includes [AetherEngine](https://github.com/superuser404notfound/AetherEngine) 7.87.0 (LGPL 3.0) and FFmpeg 9.1 (LGPL 2.1), built with [these scripts](https://github.com/superuser404notfound/FFmpegBuild/tree/4.4.0). All licences are in the app under **Settings > About**.
+
+Show information comes from [TVmaze](https://www.tvmaze.com) and movie descriptions from [Wikipedia](https://en.wikipedia.org), both under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
