@@ -6,6 +6,8 @@ public struct LibraryOutline: Equatable, Sendable {
     public struct Show: Identifiable, Equatable, Sendable {
         public let show: CouchlightCore.Show
         public let seasons: [Season]
+        public let match: TitleMatch?
+        public var name: String { match?.title ?? show.title }
         public var id: String { "show \(show.id ?? 0)" }
         /// What every episode has.
         public var quality: VideoQuality? {
@@ -20,6 +22,7 @@ public struct LibraryOutline: Equatable, Sendable {
 
     public struct Season: Identifiable, Equatable, Sendable {
         public let season: CouchlightCore.Season
+        public let info: SeasonInfo?
         public let episodes: [Episode]
         public let unnumbered: [MediaFile]
         public var id: String { "season \(season.id ?? 0)" }
@@ -35,6 +38,8 @@ public struct LibraryOutline: Equatable, Sendable {
     /// In both of these the files are versions of the same video, best first.
     public struct Episode: Identifiable, Equatable, Sendable {
         public let episode: CouchlightCore.Episode
+        public let info: EpisodeInfo?
+        public var title: String? { info?.title ?? episode.title }
         public let files: [MediaFile]
         public let state: WatchState?
         public var id: String { "episode \(episode.id ?? 0)" }
@@ -42,6 +47,8 @@ public struct LibraryOutline: Equatable, Sendable {
 
     public struct Movie: Identifiable, Equatable, Sendable {
         public let movie: CouchlightCore.Movie
+        public let match: TitleMatch?
+        public var name: String { match?.title ?? movie.title }
         public let files: [MediaFile]
         public let state: WatchState?
         public var id: String { "movie \(movie.id ?? 0)" }
@@ -67,20 +74,32 @@ public struct LibraryOutline: Equatable, Sendable {
         }
         public var name: String {
             switch self {
-            case .show(let show): show.show.title
-            case .movie(let movie): movie.movie.title
+            case .show(let show): show.name
+            case .movie(let movie): movie.name
             }
         }
         public var year: Int? {
             switch self {
-            case .show(let show): show.show.year
-            case .movie(let movie): movie.movie.year
+            case .show(let show): show.show.year ?? show.match?.releaseYear
+            case .movie(let movie): movie.movie.year ?? movie.match?.releaseYear
             }
         }
         public var quality: VideoQuality? {
             switch self {
             case .show(let show): show.quality
             case .movie(let movie): movie.files.first?.quality
+            }
+        }
+        public var match: TitleMatch? {
+            switch self {
+            case .show(let show): show.match
+            case .movie(let movie): movie.match
+            }
+        }
+        public var key: TitleKey {
+            switch self {
+            case .show(let show): TitleKey(show.show)
+            case .movie(let movie): TitleKey(movie.movie)
             }
         }
         public var files: [MediaFile] {
@@ -148,27 +167,40 @@ public struct LibraryOutline: Equatable, Sendable {
         let bySeason = Dictionary(grouping: files) { $0.seasonID }
         let byMovie = Dictionary(grouping: files) { $0.movieID }
 
+        let matches = Dictionary(
+            uniqueKeysWithValues: try TitleMatch.fetchAll(db).map { match in
+                (TitleKey(match), match)
+            })
+        let seasonInfo = Dictionary(grouping: try SeasonInfo.fetchAll(db), by: \.tmdbID)
+        let episodeInfo = Dictionary(grouping: try EpisodeInfo.fetchAll(db)) { [$0.tmdbID, $0.season] }
+
         shows = try CouchlightCore.Show.order(Column("groupingKey"), Column("year")).fetchAll(db)
             .map { show in
-                Show(
+                let match = matches[TitleKey(show)]
+                return Show(
                     show: show,
                     seasons: (show.id.flatMap { seasons[$0] } ?? []).map { season in
-                        Season(
+                        let known = match?.tmdbID.flatMap { episodeInfo[[$0, season.number]] } ?? []
+                        return Season(
                             season: season,
+                            info: match?.tmdbID.flatMap { seasonInfo[$0] }?.first { $0.number == season.number },
                             episodes: (season.id.flatMap { episodes[$0] } ?? []).map { episode in
                                 let indexes = (episode.id.flatMap { links[$0] } ?? [])
                                     .compactMap { byID[$0.fileID] }.sorted()
                                 let versions = indexes.map { files[$0] }
                                 return Episode(
-                                    episode: episode, files: versions, state: state(of: versions))
+                                    episode: episode, info: known.first { $0.number == episode.number },
+                                    files: versions, state: state(of: versions))
                             },
                             unnumbered: season.id.flatMap { bySeason[$0] } ?? [])
-                    })
+                    }, match: match)
             }
         movies = try CouchlightCore.Movie.order(Column("groupingKey"), Column("year")).fetchAll(db)
             .map { movie in
                 let versions = movie.id.flatMap { byMovie[$0] } ?? []
-                return Movie(movie: movie, files: versions, state: state(of: versions))
+                return Movie(
+                    movie: movie, match: matches[TitleKey(movie)], files: versions,
+                    state: state(of: versions))
             }
     }
 }
@@ -184,6 +216,7 @@ extension MediaFile {
 extension LibraryDatabase {
     private static let libraryTables: [any DatabaseRegionConvertible] = [
         "libraryFolder", "mediaFile", "mediaFileEpisode", "show", "season", "episode", "movie",
+        "titleMatch", "seasonInfo", "episodeInfo",
     ].map { Table($0) }
 
     /// The library now, and again whenever it changes. Quick changes are combined, because reading a

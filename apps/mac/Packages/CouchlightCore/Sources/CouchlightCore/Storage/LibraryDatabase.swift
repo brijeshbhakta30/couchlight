@@ -96,6 +96,42 @@ public struct LibraryDatabase: Sendable {
                 t.column("subtitlesOff", .boolean).notNull()
             }
         }
+        migrator.registerMigration("4 artwork") { db in
+            try db.create(table: "titleMatch") { t in
+                t.column("kind", .text).notNull()
+                t.column("groupingKey", .text).notNull()
+                t.column("year", .integer).notNull()
+                t.column("tmdbID", .integer)
+                t.column("source", .text).notNull()
+                t.column("isConfident", .boolean).notNull()
+                t.column("title", .text)
+                t.column("releaseYear", .integer)
+                t.column("overview", .text)
+                t.column("posterPath", .text)
+                t.column("backdropPath", .text)
+                t.column("checked", .datetime).notNull()
+                t.primaryKey(["kind", "groupingKey", "year"])
+            }
+            try db.create(table: "seasonInfo") { t in
+                t.column("tmdbID", .integer).notNull()
+                t.column("number", .integer).notNull()
+                t.column("title", .text)
+                t.column("overview", .text)
+                t.column("posterPath", .text)
+                t.column("checked", .datetime).notNull()
+                t.primaryKey(["tmdbID", "number"])
+            }
+            try db.create(table: "episodeInfo") { t in
+                t.column("tmdbID", .integer).notNull()
+                t.column("season", .integer).notNull()
+                t.column("number", .integer).notNull()
+                t.column("title", .text)
+                t.column("overview", .text)
+                t.column("stillPath", .text)
+                t.column("airDate", .text)
+                t.primaryKey(["tmdbID", "season", "number"])
+            }
+        }
         return migrator
     }
 }
