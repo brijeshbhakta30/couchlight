@@ -150,6 +150,33 @@ public struct LibraryDatabase: Sendable {
                 t.primaryKey(["groupingKey", "season", "isEmbedded"])
             }
         }
+        migrator.registerMigration("6 merge and split") { db in
+            try db.create(table: "mergeChoice") { t in
+                t.column("groupingKey", .text).notNull()
+                t.column("year", .integer).notNull()
+                t.column("intoKey", .text).notNull()
+                t.column("intoYear", .integer).notNull()
+                t.primaryKey(["groupingKey", "year"])
+            }
+            try db.create(table: "splitChoice") { t in
+                t.primaryKey("fingerprint", .text)
+                t.column("title", .text).notNull()
+            }
+            try db.create(table: "splitFolder") { t in
+                t.column("folderID", .integer).notNull().references("libraryFolder", onDelete: .cascade)
+                t.column("path", .text).notNull()
+                t.column("title", .text).notNull()
+                t.primaryKey(["folderID", "path"])
+            }
+            // Rebuilt from the files, like the shows themselves.
+            try db.create(table: "showPart") { t in
+                t.column("showID", .integer).notNull().references("show", onDelete: .cascade)
+                t.column("groupingKey", .text).notNull()
+                t.column("year", .integer).notNull()
+                t.column("title", .text).notNull()
+                t.primaryKey(["groupingKey", "year"])
+            }
+        }
         return migrator
     }
 }

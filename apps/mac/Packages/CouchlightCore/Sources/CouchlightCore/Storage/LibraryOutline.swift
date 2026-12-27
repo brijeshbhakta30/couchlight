@@ -7,6 +7,10 @@ public struct LibraryOutline: Equatable, Sendable {
         public let show: CouchlightCore.Show
         public let seasons: [Season]
         public let match: TitleMatch?
+        /// The shows it was joined from, itself first. Empty if it was not joined.
+        public let parts: [ShowPart]
+        /// Files that were moved here from another show.
+        public let movedFiles: [MediaFile]
         public var name: String { match?.title ?? show.title }
         public var id: String { "show \(show.id ?? 0)" }
         /// What every episode has.
@@ -112,6 +116,17 @@ public struct LibraryOutline: Equatable, Sendable {
         }
     }
 
+    /// The other shows, those that may well be the same one first.
+    public func mergeCandidates(for show: Show) -> (likely: [Show], others: [Show]) {
+        func id(_ show: Show) -> GroupedLibrary.ID { .init(key: show.show.groupingKey, year: show.show.year) }
+        let near = Set(
+            LibraryGrouper.suggestions(shows.map(id)).flatMap { suggestion -> [GroupedLibrary.ID] in
+                suggestion.first == id(show) ? [suggestion.second] : suggestion.second == id(show) ? [suggestion.first] : []
+            })
+        let others = shows.filter { $0.id != show.id }
+        return (others.filter { near.contains(id($0)) }, others.filter { !near.contains(id($0)) })
+    }
+
     public func recentlyAdded(limit: Int = 20) -> [Title] {
         var titles: [Title] = shows.map { .show($0) }
         titles += movies.map { .movie($0) }
@@ -177,12 +192,13 @@ public struct LibraryOutline: Equatable, Sendable {
         let seasonInfo = Dictionary(grouping: try SeasonInfo.fetchAll(db), by: \.tmdbID)
         let episodeInfo = Dictionary(grouping: try EpisodeInfo.fetchAll(db)) { [$0.tmdbID, $0.season] }
 
+        let parts = Dictionary(grouping: try ShowPart.order(Column("groupingKey")).fetchAll(db), by: \.showID)
+        let moved = try Set(SplitChoice.fetchAll(db).map(\.fingerprint))
+
         shows = try CouchlightCore.Show.order(Column("groupingKey"), Column("year")).fetchAll(db)
             .map { show in
                 let match = matches[TitleKey(show)]
-                return Show(
-                    show: show,
-                    seasons: (show.id.flatMap { seasons[$0] } ?? []).map { season in
+                let shown = (show.id.flatMap { seasons[$0] } ?? []).map { season in
                         let known = match?.tmdbID.flatMap { episodeInfo[[$0, season.number]] } ?? []
                         return Season(
                             season: season,
@@ -196,7 +212,13 @@ public struct LibraryOutline: Equatable, Sendable {
                                     files: versions, state: state(of: versions))
                             },
                             unnumbered: season.id.flatMap { bySeason[$0] } ?? [])
-                    }, match: match)
+                    }
+                let videos = moved.isEmpty ? [] : shown.flatMap { $0.episodes.flatMap(\.files) + $0.unnumbered }
+                let own = TitleKey(show)
+                return Show(
+                    show: show, seasons: shown, match: match,
+                    parts: (show.id.flatMap { parts[$0] } ?? []).sorted { a, _ in a.key == own },
+                    movedFiles: videos.filter { $0.fingerprint.map(moved.contains) == true })
             }
         movies = try CouchlightCore.Movie.order(Column("groupingKey"), Column("year")).fetchAll(db)
             .map { movie in
@@ -219,7 +241,7 @@ extension MediaFile {
 extension LibraryDatabase {
     private static let libraryTables: [any DatabaseRegionConvertible] = [
         "libraryFolder", "mediaFile", "mediaFileEpisode", "show", "season", "episode", "movie",
-        "titleMatch", "seasonInfo", "episodeInfo",
+        "titleMatch", "seasonInfo", "episodeInfo", "showPart", "splitChoice",
     ].map { Table($0) }
 
     /// The library now, and again whenever it changes. Quick changes are combined, because reading a

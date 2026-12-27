@@ -30,7 +30,7 @@ public actor Library {
     private let queue = DispatchSerialQueue(label: "library", qos: .utility)
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    private let writer: any DatabaseWriter
+    let writer: any DatabaseWriter
     private let locator: VolumeLocator
     private let probe: @Sendable (URL) throws -> MediaDetails
     private let settleTime: Duration
