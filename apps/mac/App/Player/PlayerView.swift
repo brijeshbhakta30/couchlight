@@ -1,3 +1,4 @@
+import AetherEngine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,8 +9,10 @@ struct PlayerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VideoSurfaceView(surface: player.surface)
+            video
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black)
+                .overlay { SubtitleOverlay(model: player.subtitles) }
                 .overlay { message }
             controls
         }
@@ -32,6 +35,10 @@ struct PlayerView: View {
         }
     }
 
+    @ViewBuilder private var video: some View {
+        if let engine = player.engine { AetherPlayerSurface(engine: engine) } else { Color.black }
+    }
+
     @ViewBuilder private var message: some View {
         if let error = player.errorMessage {
             Text(error).padding().background(.regularMaterial, in: .rect(cornerRadius: 8))
@@ -43,7 +50,7 @@ struct PlayerView: View {
     private var controls: some View {
         HStack(spacing: 12) {
             Button("Open…") { isChoosingFile = true }.keyboardShortcut("o")
-            Button(player.isPaused ? "Play" : "Pause") { player.togglePause() }
+            Button(player.isPlaying ? "Pause" : "Play") { player.togglePause() }
                 .disabled(player.fileName == nil)
             Text(Self.time(player.position)).monospacedDigit()
             Slider(
@@ -52,7 +59,7 @@ struct PlayerView: View {
             )
             .accessibilityLabel("Position")
             Text(Self.time(player.duration)).monospacedDigit()
-            Button("Subtitles: \(player.subtitleTrack ?? "off")") { player.nextSubtitleTrack() }
+            Button("Subtitles: \(player.subtitleTrackName ?? "off")") { player.nextSubtitleTrack() }
         }
         .padding(10)
     }

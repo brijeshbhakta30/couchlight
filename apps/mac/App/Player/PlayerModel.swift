@@ -1,100 +1,131 @@
+import AetherEngine
+import Combine
 import Foundation
 import Observation
+import os
 
 /// The app's single player. It stays alive between files so the next one starts quickly.
 @MainActor
 @Observable
 final class PlayerModel {
     static let shared = PlayerModel()
+    private static let log = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "Couchlight", category: "player")
 
     private(set) var fileName: String?
-    private(set) var isLoaded = false
-    private(set) var isPaused = false
+    private(set) var state = PlaybackState.idle
     private(set) var position = 0.0
     private(set) var duration = 0.0
-    private(set) var subtitleTrack: String?
+    private(set) var subtitleTracks: [TrackInfo] = []
+    private(set) var subtitleTrackID: Int?
+    private(set) var isMuted = false
     private(set) var errorMessage: String?
 
-    @ObservationIgnored let surface = VideoSurface()
-    @ObservationIgnored private(set) var client: MPVClient?
+    let subtitles = SubtitleModel()
+    /// `nil` only if the engine could not start, in which case `errorMessage` says so.
+    @ObservationIgnored let engine: AetherEngine?
+
+    @ObservationIgnored private var url: URL?
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var subscriptions: Set<AnyCancellable> = []
     /// Held only while a video is playing. See `updateActivity()`.
     @ObservationIgnored private var playbackActivity: (any NSObjectProtocol)?
-    /// Receives every event as well, for the playback check.
-    @ObservationIgnored var eventObserver: ((MPVEvent) -> Void)?
+
+    var isPlaying: Bool { state == .playing }
+
+    var subtitleTrackName: String? {
+        guard let track = subtitleTracks.first(where: { $0.id == subtitleTrackID }) else { return nil }
+        return track.name.isEmpty ? track.language ?? "Track \(track.id)" : track.name
+    }
 
     private init() {
-        // MoltenVK otherwise prints its whole feature list to the console.
-        setenv("MVK_CONFIG_LOG_LEVEL", "1", 0)
-        let layer = Unmanaged.passUnretained(surface.videoLayer).toOpaque()
-        client = MPVClient(
-            windowID: Int64(Int(bitPattern: layer)), options: Self.options
-        ) { event in
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { PlayerModel.shared.handle(event) }
-            }
+        engine = try? AetherEngine()
+        guard let engine else {
+            errorMessage = "The video engine could not start."
+            return
         }
-        surface.onResize = { [weak self] size in self?.client?.refreshSurfaceSize(to: size) }
-        if client == nil { errorMessage = "The video engine could not start." }
+        engine.$state.sink { [weak self] in self?.stateChanged(to: $0) }.store(in: &subscriptions)
+        engine.$duration.sink { [weak self] in self?.duration = $0 }.store(in: &subscriptions)
+        engine.clock.$currentTime.sink { [weak self] in self?.position = $0 }
+            .store(in: &subscriptions)
+        engine.$subtitleTracks.sink { [weak self] in self?.subtitleTracks = $0 }
+            .store(in: &subscriptions)
+        engine.$activeSubtitleTrackIndex.sink { [weak self] in self?.subtitleTrackID = $0 }
+            .store(in: &subscriptions)
+        subtitles.follow(engine)
     }
 
-    private static var options: [String: String] {
-        var options = [
-            "vo": "gpu-next",
-            "gpu-api": "vulkan",
-            "gpu-context": "moltenvk",
-            // Falls back to software decoding by itself when a format is not supported.
-            "hwdec": "videotoolbox",
-            // Pass HDR through to the screen instead of converting it to SDR.
-            "target-colorspace-hint": "yes",
-            "keep-open": "yes",
-            "ytdl": "no",
-            "load-scripts": "no",
-        ]
-        #if DEBUG
-            options.merge(PlaybackCheck.extraOptions) { $1 }
-        #endif
-        return options
-    }
-
-    func open(_ url: URL) {
+    /// Plays a file from the start, replacing whatever was playing.
+    func open(_ url: URL, at startPosition: Double? = nil) {
+        guard let engine else { return }
+        self.url = url
         fileName = url.lastPathComponent
         errorMessage = nil
-        position = 0
-        duration = 0
-        client?.command("loadfile", url.path(percentEncoded: false), "replace")
-        client?.command("set", "pause", "no")
+        loading = Task {
+            do {
+                _ = try await engine.load(url: url, startPosition: startPosition)
+            } catch is CancellationError {
+                // A newer file replaced this one before it finished loading.
+            } catch {
+                if self.url == url { fail(error.localizedDescription) }
+            }
+        }
     }
 
-    func togglePause() { client?.command("cycle", "pause") }
-    func toggleMute() { client?.command("cycle", "mute") }
-    func nextSubtitleTrack() { client?.command("cycle", "sid") }
-    func skip(by seconds: Double) { client?.command("seek", String(seconds), "relative") }
-    func seek(to seconds: Double) { client?.command("seek", String(seconds), "absolute") }
+    func togglePause() {
+        // The engine cannot resume once a video has ended, so play it again from the start.
+        if state == .ended, let url { open(url) } else { engine?.togglePlayPause() }
+    }
 
-    private func handle(_ event: MPVEvent) {
-        switch event {
-        case .fileLoaded:
-            isLoaded = true
-            updateActivity()
-        case .playbackRestarted: break
-        case .fileFailed(let reason):
-            errorMessage = "This file could not be played: \(reason)."
-            isLoaded = false
-            updateActivity()
-        case .position(let value): position = value
-        case .duration(let value): duration = value
-        case .paused(let value):
-            isPaused = value
-            updateActivity()
-        case .subtitleTrack(let value): subtitleTrack = value
+    func toggleMute() {
+        isMuted.toggle()
+        engine?.volume = isMuted ? 0 : 1
+    }
+
+    func skip(by seconds: Double) { seek(to: position + seconds) }
+
+    func seek(to seconds: Double) {
+        let target = min(max(seconds, 0), max(duration, 0))
+        if state == .ended, let url {
+            open(url, at: target)
+        } else {
+            Task { await engine?.seek(to: target) }
         }
-        eventObserver?(event)
+    }
+
+    /// Moves to the next subtitle track, and to "off" after the last one.
+    func nextSubtitleTrack() {
+        let current = subtitleTracks.firstIndex { $0.id == subtitleTrackID }
+        let next = current.map { $0 + 1 } ?? 0
+        if subtitleTracks.indices.contains(next) {
+            engine?.selectSubtitleTrack(index: subtitleTracks[next].id)
+        } else {
+            engine?.clearSubtitle()
+        }
+    }
+
+    func stop() {
+        loading?.cancel()
+        engine?.stop()
+    }
+
+    /// The engine's messages are written for developers, so they only go to the log.
+    private func fail(_ details: String) {
+        errorMessage = "This file could not be played. It may be damaged or in an unsupported format."
+        Self.log.error("Playback failed: \(details, privacy: .private)")
+    }
+
+    private func stateChanged(to newState: PlaybackState) {
+        state = newState
+        if case .error(let message) = newState {
+            fail(message)
+        }
+        updateActivity()
     }
 
     /// Tells macOS when a video is playing, so the screen stays awake and App Nap interferes less
-    /// while the window is covered.
+    /// while the window is covered. The engine only does this for some formats.
     private func updateActivity() {
-        let isPlaying = isLoaded && !isPaused
         if isPlaying, playbackActivity == nil {
             playbackActivity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Playing a video")

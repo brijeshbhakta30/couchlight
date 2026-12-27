@@ -4,7 +4,7 @@ name: Couchlight
 
 options:
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "14.4"
   createIntermediateGroups: true
 
 settings:
@@ -23,10 +23,10 @@ settings:
 packages:
   CouchlightCore:
     path: Packages/CouchlightCore
-  # The LGPL build of libmpv and FFmpeg.
-  MPVKit:
-    url: https://github.com/mpvkit/MPVKit.git
-    exactVersion: 1.1.1
+  # Playback: AVFoundation for what Apple supports, its own FFmpeg build for the rest. LGPL.
+  AetherEngine:
+    url: https://github.com/superuser404notfound/AetherEngine
+    exactVersion: 7.87.0
 
 targets:
   Couchlight:
@@ -35,7 +35,7 @@ targets:
     sources: [App]
     dependencies:
       - package: CouchlightCore
-      - package: MPVKit
+      - package: AetherEngine
     info:
       path: App/Info.plist
       properties:

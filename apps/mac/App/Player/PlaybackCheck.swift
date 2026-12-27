@@ -1,227 +1,193 @@
 #if DEBUG
+    import AetherEngine
     import AppKit
+    import SwiftUI
 
     /// Plays files given on the command line, prints measurements, then quits.
     ///
-    ///     Couchlight --check [--seconds=5] [--window] [--screenshots=folder] [--close]
-    ///         [--set=name=value] --file=path...
+    ///     Couchlight --check [--seconds=5] [--window] [--subtitles] [--screenshots=folder]
+    ///         [--close] [--log] [--seek=20] --file=path...
     ///
-    /// `--screenshots` saves the picture as mpv draws it, with subtitles. `--close` finishes by
-    /// closing the window during playback instead of quitting.
+    /// - `--window` resizes the window and enters and leaves full screen during each file.
+    /// - `--subtitles` turns on the first subtitle track before measuring.
+    /// - `--screenshots` saves the video frame with the subtitles drawn over it.
+    /// - `--close` finishes by closing the window during playback instead of quitting.
+    /// - `--seek` seeks to a time instead of the middle, for clips that are shorter than they claim.
+    /// - `--log` prints the engine's own log.
     ///
     /// Everything starts with `--` because macOS treats a bare path as a document to open, and
-    /// then does not show the main window.
-    ///
-    /// `--window` also resizes the window and enters and leaves full screen during each file.
-    /// Run files one after another: playing several at once would distort the dropped frames.
+    /// then does not show the main window. Run files one after another: playing several at once
+    /// would distort the dropped frames.
     @MainActor
     enum PlaybackCheck {
-        nonisolated static let isRequested = CommandLine.arguments.contains("--check")
-
-        nonisolated static var extraOptions: [String: String] {
-            guard isRequested else { return [:] }
-            var options = ["mute": "yes"]
-            for setting in values(of: "--set") {
-                let parts = setting.split(separator: "=", maxSplits: 1).map(String.init)
-                if parts.count == 2 { options[parts[0]] = parts[1] }
-            }
-            return options
-        }
-
-        private static var restarts = 0
-        private static var failure: String?
+        private static var player: PlayerModel { .shared }
 
         static func runIfRequested() async {
-            guard isRequested else { return }
+            guard has("--check"), let engine = player.engine else { return }
             setvbuf(stdout, nil, _IOLBF, 0)
+            if has("--log") { EngineLog.handler = { print("  engine: \($0)") } }
+            player.toggleMute()
             let seconds = values(of: "--seconds").first.flatMap(Double.init) ?? 5
-            let checksWindow = CommandLine.arguments.contains("--window")
-            let player = PlayerModel.shared
-            player.eventObserver = { event in
-                switch event {
-                case .playbackRestarted: restarts += 1
-                case .fileFailed(let reason): failure = reason
-                default: break
-                }
-            }
-            if let screen = NSScreen.main {
-                print(
-                    "screen \(screen.localizedName) \(screen.frame.size)"
-                        + " refresh=\(screen.maximumFramesPerSecond)"
-                        + " maxEDR=\(screen.maximumPotentialExtendedDynamicRangeColorComponentValue)"
-                )
-            }
             // macOS slows down windows that are covered by others, which would show up as drops.
             NSApp.activate(ignoringOtherApps: true)
             for file in values(of: "--file") {
-                await check(file, seconds: seconds, player: player)
-                if checksWindow { await checkWindow(player) }
+                await check(URL(filePath: file), seconds: seconds, engine: engine)
             }
             print("done")
-            if CommandLine.arguments.contains("--close") {
-                player.surface.window?.performClose(nil)
-                return
+            if has("--close") {
+                window?.performClose(nil)
+            } else {
+                NSApp.terminate(nil)
             }
-            // Quitting waits for mpv on the main queue, which this task would otherwise block.
-            RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
         }
 
-        private static func check(_ file: String, seconds: Double, player: PlayerModel) async {
-            print("\n\(URL(filePath: file).lastPathComponent)")
-            restarts = 0
-            failure = nil
+        private static func check(_ file: URL, seconds: Double, engine: AetherEngine) async {
+            print("\n\(file.lastPathComponent)")
             let opened = ContinuousClock.now
-            player.open(URL(filePath: file))
-            guard await waitForRestart(1) else {
-                print("  FAILED \(failure ?? "nothing shown within 10 seconds")")
+            player.open(file)
+            // Wait for this file to start loading, or the last one's state would be read instead.
+            _ = await waitUntil { player.state == .loading || player.errorMessage != nil }
+            guard
+                await waitUntil({
+                    player.errorMessage != nil
+                        || (engine.hasFirstFrameReadyForDisplay && player.position > 0)
+                }), player.errorMessage == nil
+            else {
+                print("  FAILED \(player.errorMessage ?? "nothing shown within 15 seconds")")
                 return
             }
-            let startTime = ContinuousClock.now - opened
-
-            // Frames dropped while the first ones are being set up are not a playback problem.
+            let start = milliseconds(ContinuousClock.now - opened)
+            if has("--subtitles") { player.nextSubtitleTrack() }
             try? await Task.sleep(for: .milliseconds(500))
-            let dropsBefore = await drops(player)
+
+            let dropsBefore = engine.liveTelemetry?.droppedFrameCount
             let from = player.position
             let began = ContinuousClock.now
-            await play(for: seconds, player: player)
+            try? await Task.sleep(for: .seconds(seconds))
             let elapsed = (ContinuousClock.now - began) / .seconds(1)
-            let rate = (player.position - from) / elapsed
-            let dropped = await drops(player) - dropsBefore
+            let rate = ((player.position - from) / elapsed).formatted(
+                .number.precision(.fractionLength(2)))
+            let dropped = engine.liveTelemetry?.droppedFrameCount.map { $0 - (dropsBefore ?? 0) }
             print(
-                "  start=\(milliseconds(startTime))"
-                    + " rate=\(rate.formatted(.number.precision(.fractionLength(2))))"
-                    + " dropped=\(dropped) startup-drops=\(dropsBefore)")
-            await printProperties([
-                "current-vo", "current-gpu-context", "hwdec-current", "video-codec",
-                "audio-codec-name", "width", "height", "container-fps",
-            ], player)
-            await printProperties([
-                "video-params/pixelformat", "video-params/hw-pixelformat", "video-params/gamma",
-                "video-params/primaries", "video-target-params/gamma", "video-target-params/sig-peak",
-                "track-list/count",
-            ], player)
-            if player.surface.window?.occlusionState.contains(.visible) != true {
+                "  start=\(start) rate=\(rate) dropped=\(dropped.map(String.init) ?? "unknown")"
+                    + " route=\(engine.videoRoute) audio=\(engine.audioDelivery)")
+            print(
+                "  codec=\(engine.sourceVideoCodecName ?? "-")"
+                    + " size=\(engine.sourceVideoWidth)x\(engine.sourceVideoHeight)"
+                    + " format=\(engine.videoFormat)"
+                    + " audioTracks=\(engine.audioTracks.count)"
+                    + " subtitleTracks=\(player.subtitleTracks.count)")
+            if window?.occlusionState.contains(.visible) != true {
                 print("  WARNING the window is covered, so dropped frames are not reliable")
             }
-            print("  layer edr=\(player.surface.videoLayer.wantsExtendedDynamicRangeContent)")
-
             if let folder = values(of: "--screenshots").first {
-                let name = URL(filePath: file).deletingPathExtension().lastPathComponent
-                await savePicture(to: URL(filePath: "\(folder)/\(name).png"), player)
+                await savePicture(of: file, in: folder, engine: engine)
             }
-
-            let target = player.duration / 2
-            let seekBegan = ContinuousClock.now
-            player.seek(to: target)
-            let sought = await waitForRestart(2)
-            print("  seek=\(sought ? milliseconds(ContinuousClock.now - seekBegan) : "FAILED")", terminator: "")
-
-            player.togglePause()
-            try? await Task.sleep(for: .milliseconds(150))
-            let held = player.position
-            try? await Task.sleep(for: .milliseconds(250))
-            print(" pause=\(player.isPaused && player.position == held ? "ok" : "FAILED")", terminator: "")
-            let before = player.subtitleTrack
-            player.nextSubtitleTrack()
-            try? await Task.sleep(for: .milliseconds(150))
-            print(" subtitles=\(before ?? "off")->\(player.subtitleTrack ?? "off")")
-            player.togglePause()
+            if has("--window") { await checkWindow() }
+            await checkControls(engine)
         }
 
-        private static func checkWindow(_ player: PlayerModel) async {
-            guard let window = player.surface.window else { return print("  no window") }
+        private static func checkControls(_ engine: AetherEngine) async {
+            let target = values(of: "--seek").first.flatMap(Double.init) ?? player.duration / 2
+            let began = ContinuousClock.now
+            await engine.seek(to: target)
+            let arrived = await waitUntil(seconds: 5) {
+                abs(player.position - target) < 1.5 && !engine.isSeeking
+            }
+            let seek = arrived ? milliseconds(ContinuousClock.now - began) : "FAILED"
+
+            if player.state == .ended {
+                return print("  seek=\(seek) (the clip ended, so pausing was not checked)")
+            }
+            player.togglePause()
+            try? await Task.sleep(for: .milliseconds(300))
+            let held = player.position
+            try? await Task.sleep(for: .milliseconds(400))
+            let paused = player.state == .paused && player.position == held
+            player.togglePause()
+            let resumed = await waitUntil(seconds: 3) { player.position > held }
+            print("  seek=\(seek) pause=\(paused ? "ok" : "FAILED") resume=\(resumed ? "ok" : "FAILED")")
+        }
+
+        private static func checkWindow() async {
+            guard let window else { return print("  no window") }
             for size in [CGSize(width: 700, height: 800), CGSize(width: 1300, height: 500)] {
                 window.setContentSize(size)
-                await reportSize("resize", player)
+                await reportLayer("resize")
             }
-            window.toggleFullScreen(nil)
-            try? await Task.sleep(for: .seconds(1.5))
-            await reportSize("full screen", player)
-            window.toggleFullScreen(nil)
-            try? await Task.sleep(for: .seconds(1.5))
-            await reportSize("windowed", player)
-            // Paused is the hard case, because no new frame arrives to pick up the size.
-            // Pausing at the same moment as resizing once left the old size in place for good.
-            for step in 0..<10 {
-                player.togglePause()
-                window.setContentSize(CGSize(width: 900 + step * 20, height: 600))
-                await reportSize(step.isMultiple(of: 2) ? "pause + resize" : "play + resize", player)
+            for label in ["full screen", "windowed"] {
+                window.toggleFullScreen(nil)
+                try? await Task.sleep(for: .seconds(1.2))
+                await reportLayer(label)
             }
+            player.togglePause()
+            window.setContentSize(CGSize(width: 900, height: 600))
+            await reportLayer("resize while paused")
+            player.togglePause()
         }
 
-        /// mpv must draw at the layer's real size, or the picture is stretched.
-        private static func reportSize(_ label: String, _ player: PlayerModel) async {
-            guard let client = player.client else { return }
-            let began = ContinuousClock.now
-            var layer = CGSize.zero
-            var mpv = CGSize(width: -1, height: -1)
-            while ContinuousClock.now - began < .seconds(2) {
-                try? await Task.sleep(for: .milliseconds(50))
-                layer = player.surface.videoLayer.drawableSize
-                mpv = await Task.detached { client.drawnSize }.value
-                if layer == mpv { break }
+        /// The video layer must fill the view, or the picture is cut off or misplaced.
+        private static func reportLayer(_ label: String) async {
+            // Give the window time to change, or the old size would be checked.
+            try? await Task.sleep(for: .milliseconds(200))
+            let fits = await waitUntil(seconds: 2) {
+                guard let view = surface, let layer = view.layer?.sublayers?.first else { return false }
+                return layer.frame.size == view.bounds.size
             }
-            let time = milliseconds(ContinuousClock.now - began)
-            print("  \(label): \(layer) \(layer == mpv ? "ok" : "MISMATCH mpv=\(mpv)") after \(time)")
+            let size = surface?.bounds.size ?? .zero
+            print("  \(label): \(Int(size.width))x\(Int(size.height)) \(fits ? "ok" : "MISMATCH")")
         }
 
-        /// Long runs also print the dropped frames of every 5 seconds, because some problems only
-        /// appear after a while. Loop a short file with `--set=loop-file=inf`.
-        private static func play(for seconds: Double, player: PlayerModel) async {
-            var remaining = seconds
-            var last = await drops(player)
-            var timeline: [Int] = []
-            while remaining > 0 {
-                try? await Task.sleep(for: .seconds(min(remaining, 5)))
-                remaining -= 5
-                let now = await drops(player)
-                timeline.append(now - last)
-                last = now
+        private static func savePicture(of file: URL, in folder: String, engine: AetherEngine) async {
+            guard let frame = await engine.captureDisplayedFrame()?.image else {
+                return print("  screenshot=FAILED")
             }
-            if timeline.count > 1 { print("  dropped per 5s: \(timeline)") }
+            let height = 720.0
+            let size = CGSize(
+                width: height * Double(frame.width) / Double(frame.height), height: height)
+            let renderer = ImageRenderer(
+                content: ZStack {
+                    Image(decorative: frame, scale: 1).resizable()
+                    SubtitleOverlay(model: player.subtitles)
+                }.frame(width: size.width, height: size.height))
+            let url = URL(filePath: folder)
+                .appending(path: file.deletingPathExtension().lastPathComponent + ".png")
+            let png = renderer.cgImage.flatMap {
+                NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:])
+            }
+            let saved = (try? png?.write(to: url)) != nil
+            print("  screenshot=\(saved ? "saved" : "FAILED") cues=\(player.subtitles.visibleCues.count)")
         }
 
-        private static func drops(_ player: PlayerModel) async -> Int {
-            guard let client = player.client else { return 0 }
-            return await Task.detached {
-                Int(
-                    (client.number("frame-drop-count") ?? 0)
-                        + (client.number("decoder-frame-drop-count") ?? 0))
-            }.value
+        // MARK: - Helpers
+
+        private static var window: NSWindow? { NSApp.windows.first { $0.canBecomeMain } }
+
+        private static var surface: AetherPlayerView? {
+            func find(in view: NSView?) -> AetherPlayerView? {
+                guard let view else { return nil }
+                if let match = view as? AetherPlayerView { return match }
+                return view.subviews.lazy.compactMap { find(in: $0) }.first
+            }
+            return find(in: window?.contentView)
         }
 
-        private static func savePicture(to url: URL, _ player: PlayerModel) async {
-            guard let client = player.client else { return }
-            let saved = await Task.detached {
-                guard let image = client.capturePicture() else { return false }
-                let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-                return (try? png?.write(to: url)) != nil
-            }.value
-            print("  screenshot=\(saved ? "saved" : "FAILED")")
-        }
-
-        private static func printProperties(_ names: [String], _ player: PlayerModel) async {
-            guard let client = player.client else { return }
-            let line = await Task.detached {
-                names.map { "\($0.split(separator: "/").last!)=\(client.string($0) ?? "-")" }
-                    .joined(separator: " | ")
-            }.value
-            print("  \(line)")
-        }
-
-        private static func waitForRestart(_ count: Int) async -> Bool {
-            let deadline = ContinuousClock.now + .seconds(10)
-            while restarts < count, failure == nil, ContinuousClock.now < deadline {
+        private static func waitUntil(seconds: Double = 15, _ condition: () -> Bool) async -> Bool {
+            let deadline = ContinuousClock.now + .seconds(seconds)
+            while !condition() {
+                guard ContinuousClock.now < deadline else { return false }
                 try? await Task.sleep(for: .milliseconds(5))
             }
-            return restarts >= count
+            return true
         }
 
         private static func milliseconds(_ duration: Duration) -> String {
             "\(Int(duration / .milliseconds(1)))ms"
         }
 
-        nonisolated private static func values(of flag: String) -> [String] {
+        private static func has(_ flag: String) -> Bool { CommandLine.arguments.contains(flag) }
+
+        private static func values(of flag: String) -> [String] {
             CommandLine.arguments.filter { $0.hasPrefix(flag + "=") }
                 .map { String($0.dropFirst(flag.count + 1)) }
         }
