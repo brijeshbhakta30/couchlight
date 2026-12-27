@@ -2,7 +2,7 @@
 # Checks that the licences screen names the versions the app is built with.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-resolved=Couchlight.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+resolved=Package.resolved
 screen=App/About/LicencesView.swift
 fail=0
 check() {
