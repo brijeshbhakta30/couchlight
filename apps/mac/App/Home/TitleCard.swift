@@ -21,6 +21,7 @@ struct TitleCard: View {
                 Placeholder(title: title.name)
                     .aspectRatio(2 / 3, contentMode: .fit)
                     .overlay(alignment: .topTrailing) { QualityBadges(quality: title.quality).padding(8) }
+                    .overlay(alignment: .topLeading) { if title.isWatched { WatchedTick().padding(8) } }
                     .opacity(isAvailable ? 1 : 0.45)
                     .selectionOutline(navigator.selection == item)
                     .scaleEffect(isHovered && !reducesMotion ? 1.03 : 1)
@@ -34,11 +35,18 @@ struct TitleCard: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(reducesMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
-        .contextMenu { FileMenu(files: title.isMovie ? title.files : []) }
+        .contextMenu {
+            switch title {
+            case .show(let show):
+                WatchedMenu(files: show.files, isWatched: show.isWatched, hasHistory: show.hasHistory)
+            case .movie(let movie): FileMenu(files: movie.files, state: movie.state)
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title.name)
         .accessibilityValue(
-            ([isAvailable ? details : "Not connected"] + (title.quality?.badges ?? [])).joined(separator: ", "))
+            ([isAvailable ? details : "Not connected"] + (title.isWatched ? ["Watched"] : [])
+                + (title.quality?.badges ?? [])).joined(separator: ", "))
         .accessibilityAddTraits(navigator.selection == item ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -57,7 +65,7 @@ struct TitleCard: View {
     }
 
     /// Such as "1 h 42 min".
-    static func length(_ seconds: Double) -> String {
+    nonisolated static func length(_ seconds: Double) -> String {
         let minutes = max(Int((seconds / 60).rounded()), 1)
         return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
     }
@@ -92,9 +100,18 @@ struct Placeholder: View {
 
 /// The right-click menu for a video.
 struct FileMenu: View {
+    /// Versions of the same video.
     let files: [MediaFile]
+    var state: WatchState?
 
     var body: some View {
+        if state?.progress != nil {
+            Button("Play from the Beginning") {
+                LibraryModel.shared.playBest(of: files, fromBeginning: true)
+            }
+        }
+        WatchedMenu(files: files, isWatched: state?.isWatched == true, hasHistory: state != nil)
+        Divider()
         if files.count > 1 {
             Menu("Play Version") {
                 ForEach(files, id: \.rowID) { file in
@@ -110,6 +127,18 @@ struct FileMenu: View {
     }
 }
 
-extension LibraryOutline.Title {
-    var isMovie: Bool { if case .movie = self { true } else { false } }
+struct WatchedMenu: View {
+    let files: [MediaFile]
+    let isWatched: Bool
+    /// Part-watched counts too, so it can be forgotten.
+    let hasHistory: Bool
+
+    var body: some View {
+        if !isWatched { Button("Mark as Watched") { LibraryModel.shared.mark(files, watched: true) } }
+        if hasHistory { Button("Mark as Unwatched") { LibraryModel.shared.mark(files, watched: false) } }
+    }
+}
+
+extension LibraryOutline.Show {
+    var hasHistory: Bool { seasons.contains { $0.episodes.contains { $0.state != nil } } }
 }

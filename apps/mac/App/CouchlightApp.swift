@@ -26,5 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    func applicationWillTerminate(_ notification: Notification) { PlayerModel.shared.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        PlayerModel.shared.stop()
+        PlayerModel.shared.history?.waitForSaves()
+    }
 }

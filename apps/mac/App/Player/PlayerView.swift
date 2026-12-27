@@ -105,7 +105,7 @@ struct PlayerView: View {
     @ViewBuilder private var message: some View {
         if let error = player.errorMessage {
             Text(error).padding().background(.regularMaterial, in: .rect(cornerRadius: 8))
-        } else if player.state == .loading {
+        } else if player.state == .loading || player.state == .idle {
             ProgressView().environment(\.colorScheme, .dark)
         }
     }

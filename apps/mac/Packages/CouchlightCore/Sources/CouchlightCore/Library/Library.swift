@@ -118,6 +118,27 @@ public actor Library {
         return url
     }
 
+    /// What identifies these files' contents, reading any that have not been read yet.
+    public func fingerprints(ofFiles ids: [Int64]) throws -> [Int64: String] {
+        var result: [Int64: String] = [:]
+        for id in ids {
+            let known = try writer.read { try MediaFile.fetchOne($0, key: id) }
+            if let known = known?.fingerprint {
+                result[id] = known
+            } else if let url = try url(ofFile: id),
+                let fingerprint = try? FileContents.fingerprint(of: url)
+            {
+                try writer.write {
+                    try $0.execute(
+                        sql: "UPDATE mediaFile SET fingerprint = ? WHERE id = ?",
+                        arguments: [fingerprint, id])
+                }
+                result[id] = fingerprint
+            }
+        }
+        return result
+    }
+
     private static func contains(_ outer: String, _ inner: String) -> Bool {
         outer.isEmpty || outer == inner || inner.hasPrefix(outer + "/")
     }

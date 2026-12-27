@@ -9,6 +9,8 @@ final class LibraryNavigator {
 
     /// Something that can be selected. A title can be on the home screen twice, so its place counts.
     enum Item: Hashable, Sendable {
+        case hero
+        case continuing(String)
         case recent(String)
         case title(String)
         case play
@@ -46,11 +48,12 @@ final class LibraryNavigator {
         }
     }
 
-    private func open(_ show: LibraryOutline.Show) {
+    func open(_ show: LibraryOutline.Show) {
         let usedKeys = selection != nil
         homeSelection = (selection, column)
         showID = show.id
-        seasonID = show.firstSeason?.id
+        // Open on the season being watched.
+        seasonID = (library.outline.mainEpisode(of: show)?.season ?? show.firstSeason)?.id
         selection = usedKeys ? .play : nil
         column = 0
     }
@@ -88,13 +91,19 @@ final class LibraryNavigator {
         guard !outline.folders.isEmpty else { return library.chooseFolder() }
         switch selection {
         case nil: move(.down)
+        case .hero:
+            if let next = outline.continueWatching.first { library.playBest(of: next.files) }
+        case .continuing(let id):
+            if let next = outline.continueWatching.first(where: { $0.id == id }) {
+                library.playBest(of: next.files)
+            }
         case .recent(let id), .title(let id):
             if let show = outline.shows.first(where: { $0.id == id }) {
                 open(show)
             } else if let movie = outline.movies.first(where: { $0.id == id }) {
                 library.playBest(of: movie.files)
             }
-        case .play: playFirst()
+        case .play: playMain()
         case .season: break
         case .episode(let id):
             if let episode = season?.episodes.first(where: { $0.id == id }) {
@@ -105,9 +114,9 @@ final class LibraryNavigator {
         }
     }
 
-    func playFirst() {
-        if let show, let first = library.outline.firstEpisode(of: show) {
-            library.playBest(of: first.episode.files)
+    func playMain() {
+        if let show, let main = library.outline.mainEpisode(of: show) {
+            library.playBest(of: main.episode.files)
         }
     }
 }

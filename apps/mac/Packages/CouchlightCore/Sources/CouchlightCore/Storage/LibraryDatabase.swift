@@ -88,6 +88,14 @@ public struct LibraryDatabase: Sendable {
             }
             try db.execute(sql: "UPDATE mediaFile SET added = modified")
         }
+        migrator.registerMigration("3 show preferences") { db in
+            try db.create(table: "showPreference") { t in
+                t.primaryKey("groupingKey", .text)
+                t.column("audioLanguage", .text)
+                t.column("subtitleLanguage", .text)
+                t.column("subtitlesOff", .boolean).notNull()
+            }
+        }
         return migrator
     }
 }

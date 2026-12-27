@@ -62,8 +62,16 @@ struct HomeView: View {
                     .padding(.horizontal, HomeLayout.margin)
                     .accessibilityAddTraits(.isHeader)
             }
-            if row.scrolls {
-                Shelf(row: row, width: layout.cardWidth)
+            if let hero = row.hero {
+                HeroView(next: hero).padding(.horizontal, HomeLayout.margin)
+            } else if !row.upNext.isEmpty {
+                Shelf(items: row.items, contents: row.upNext) { item, next in
+                    UpNextCard(next: next, item: item).frame(width: 260)
+                }
+            } else if row.scrolls {
+                Shelf(items: row.items, contents: row.titles) { item, title in
+                    TitleCard(title: title, item: item).frame(width: layout.cardWidth)
+                }
             } else {
                 HStack(alignment: .top, spacing: HomeLayout.spacing) {
                     ForEach(Array(zip(row.items, row.titles)), id: \.0) { item, title in
@@ -77,9 +85,10 @@ struct HomeView: View {
 }
 
 /// A row that scrolls sideways.
-private struct Shelf: View {
-    let row: HomeLayout.Row
-    let width: Double
+private struct Shelf<Content, Card: View>: View {
+    let items: [LibraryNavigator.Item]
+    let contents: [Content]
+    @ViewBuilder let card: (LibraryNavigator.Item, Content) -> Card
     @State private var navigator = LibraryNavigator.shared
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
@@ -87,8 +96,8 @@ private struct Shelf: View {
         ScrollViewReader { scroll in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: HomeLayout.spacing) {
-                    ForEach(Array(zip(row.items, row.titles)), id: \.0) { item, title in
-                        TitleCard(title: title, item: item).frame(width: width)
+                    ForEach(Array(zip(items, contents)), id: \.0) { item, content in
+                        card(item, content)
                     }
                 }
                 .padding(.horizontal, HomeLayout.margin)
@@ -97,7 +106,7 @@ private struct Shelf: View {
             }
             .padding(.vertical, -8)
             .onChange(of: navigator.selection) { _, selection in
-                guard let selection, row.items.contains(selection) else { return }
+                guard let selection, items.contains(selection) else { return }
                 withAnimation(reducesMotion ? nil : .easeOut(duration: 0.2)) {
                     scroll.scrollTo(selection, anchor: .center)
                 }
@@ -112,7 +121,9 @@ struct HomeLayout {
         let id: String
         var heading: String?
         var scrolls = false
-        let titles: [LibraryOutline.Title]
+        var hero: LibraryOutline.UpNext?
+        var upNext: [LibraryOutline.UpNext] = []
+        var titles: [LibraryOutline.Title] = []
         let items: [LibraryNavigator.Item]
     }
 
@@ -130,6 +141,15 @@ struct HomeLayout {
         cardWidth = (available - Double(columns - 1) * Self.spacing) / Double(columns)
 
         var rows: [Row] = []
+        let upNext = outline.continueWatching
+        if let first = upNext.first { rows.append(Row(id: "hero", hero: first, items: [.hero])) }
+        let others = Array(upNext.dropFirst().prefix(20))
+        if !others.isEmpty {
+            rows.append(
+                Row(
+                    id: "continue", heading: "Continue Watching", upNext: others,
+                    items: others.map { .continuing($0.id) }))
+        }
         let recent = outline.recentlyAdded()
         // With only a few titles this would repeat the rows below it.
         if outline.shows.count + outline.movies.count > columns {

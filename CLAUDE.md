@@ -41,6 +41,8 @@ apps/mac/build/Build/Products/Debug/Couchlight.app/Contents/MacOS/Couchlight \
 
 Check scanning with `--database=/tmp/test.sqlite --library=folder` in place of `--check`. The separate database keeps tests out of the real library. Add `--screens=folder` to go through the screens by keyboard and save pictures of them. `LibraryCheck.swift` lists the options.
 
+`--history=play`, `resume` and `drive` check watch history on a library that was scanned before: force-quitting, resuming, and ejecting a disk image during playback.
+
 Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck.swift` lists the other options.
 
 `Couchlight.xcodeproj` and `App/Info.plist` are generated. Change `apps/mac/project.yml` instead, and run `xcodegen generate` again after adding or removing files in `App/`.
@@ -54,6 +56,9 @@ Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck
 - Keyboard shortcuts are VLC's Mac defaults, plus plain arrows and M. They replace the key table in `PLAN.md`. Add or change them only in `PlayerCommand.swift`: the menus, key handling and shortcut list are all built from it.
 - The database is in `CouchlightCore/Storage`. Never change a released migration, add another. Show and movie rows are rebuilt from the files after each scan by `LibrarySync`, so anything that must survive belongs in its own table, keyed by fingerprint or grouping key.
 - A file's availability is its folder's `isAvailable`. Never delete file rows when a folder cannot be read or looks empty.
+- Watch history belongs to a file's fingerprint, never to its row or path. The rules (resume, watched, what is next) are in `CouchlightCore/Progress`.
+- Saving a position must not redraw the library: `outlines` watches only the library tables. After changing history, call `showHistory()`.
+- Before a drive is ejected, `LibraryModel` closes everything on it and waits for the files to be let go. Anything new that keeps library files open must stop there too.
 - There is one window. `RootView` shows the player over the library while `PlayerModel.hasVideo`. Every key press goes through `PlayerInput`: to the player's commands while a video is open, otherwise to `LibraryNavigator`.
 - A screen in the library gives the navigator a `KeyboardGrid` of what it shows, so the arrow keys and the layout cannot disagree.
 - Colours come only from `Theme`, through `@Environment(\.theme)`. The player is always black.
