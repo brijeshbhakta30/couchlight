@@ -51,6 +51,8 @@ Check scanning with `--database=/tmp/test.sqlite --library=folder` in place of `
 
 Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck.swift` lists the other options.
 
+`SIGN_IDENTITY=- apps/mac/Scripts/build-release.sh 0.1.0` makes a test DMG and checks it. Releases have none of the checks above. To run those on optimised code, build with `-configuration Release SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG`.
+
 `Couchlight.xcodeproj` and `App/Info.plist` are generated. Change `apps/mac/project.yml` instead, and run `xcodegen generate` again after adding or removing files in `App/`.
 
 ## Conventions
@@ -82,6 +84,8 @@ Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck
 - `PlaybackProblem` turns failures into plain words. The engine's own messages only go to the log. The engine plays files with only sound, so `PlayerModel` stops those itself.
 - Keep one `AetherEngine` for the app's lifetime. Once a video has ended it must be loaded again. `PlayerModel` handles this.
 - Work on one milestone at a time (section 12). At the end, run the tests, report what works and what does not, give steps to check by hand, then stop for approval.
+- `apps/mac/Package.resolved` pins every package, because the project is not in Git. XcodeGen copies it into the project. After changing a version, resolve the packages and copy the new file back.
+- The website is one file with no outside requests. Its themes repeat `Theme.swift`, so change both. It may describe only what the released app does.
 - After changing a package's version, update `LicencesView` and run `Scripts/check-licences.sh`. The icon is drawn by `Scripts/draw-icon.swift`.
 - Do not add dependencies beyond section 3 without asking. Pin exact versions, and check the current README before using an API.
 - If the plan is wrong or impossible somewhere, say so and propose a change. Do not quietly work around it.
