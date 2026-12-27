@@ -73,7 +73,7 @@ The website is one file, [apps/website/index.html](apps/website/index.html). Ope
 
 ## Release a version
 
-Releases are signed with a certificate named **Couchlight Release**. In GitHub it is kept in the `release` environment as `RELEASE_CERTIFICATE` (the `.p12` file in base64) and `RELEASE_CERTIFICATE_PASSWORD`. Use the same certificate every time, or macOS asks people for permissions again.
+Releases are signed with a certificate named **Couchlight**. In GitHub it is kept in the `release` environment as `RELEASE_CERTIFICATE` (the `.p12` file in base64) and `RELEASE_CERTIFICATE_PASSWORD`. Use the same certificate every time, or macOS asks people for permissions again.
 
 1. Push a version tag from `main`, such as `git tag v0.1.0 && git push origin v0.1.0`.
 2. GitHub tests, builds, signs and launches the app, then makes a **draft** release.

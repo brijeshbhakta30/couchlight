@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="${1:-}"
-IDENTITY="${SIGN_IDENTITY:-Couchlight Release}"
+IDENTITY="${SIGN_IDENTITY:-Couchlight}"
 if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "Give a version, such as: $0 0.1.0" >&2
   exit 1
