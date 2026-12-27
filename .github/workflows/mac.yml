@@ -13,9 +13,13 @@ concurrency:
   group: mac-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # AetherEngine does not build with Xcode 26, which is all macos-latest has.
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 30
     defaults:
       run:
@@ -39,3 +43,24 @@ jobs:
           xcodebuild -project Couchlight.xcodeproj -scheme Couchlight
           -destination "platform=macOS,arch=arm64" -derivedDataPath build
           -onlyUsePackageVersionsFromResolvedFile CODE_SIGNING_ALLOWED=NO build
+
+  # The release script with a test signature, so that a tag holds no surprises.
+  package:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mac
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The build number counts the commits.
+          persist-credentials: false
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build and launch a test release
+        env:
+          SIGN_IDENTITY: "-"
+        run: Scripts/build-release.sh 0.0.1
