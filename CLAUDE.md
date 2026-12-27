@@ -41,7 +41,7 @@ apps/mac/build/Build/Products/Debug/Couchlight.app/Contents/MacOS/Couchlight \
 
 Check scanning with `--database=/tmp/test.sqlite --library=folder` in place of `--check`. The separate database keeps tests out of the real library. Add `--screens=folder` to go through the screens by keyboard and save pictures of them. `LibraryCheck.swift` lists the options.
 
-`--history=play`, `resume` and `drive` check watch history on a library that was scanned before: force-quitting, resuming, and ejecting a disk image during playback.
+`--history=play`, `resume`, `drive` and `next` check watch history on a library that was scanned before: force-quitting, resuming, ejecting a disk image during playback, and offering the next episode.
 
 `--artwork=folder` checks artwork and matching. Point `--tmdb=http://127.0.0.1:8123/3/` at a stand-in server; with `--database`, the real key and TMDB are never used.
 
@@ -69,6 +69,8 @@ Add `--keys` to press the shortcuts and check what each one does. `PlaybackCheck
 - A screen in the library gives the navigator a `KeyboardGrid` of what it shows, so the arrow keys and the layout cannot disagree.
 - Colours come only from `Theme`, through `@Environment(\.theme)`. The player is always black.
 - Quality badges come from the file itself. The filename counts only until it has been read. See `VideoQuality`.
+- What plays next comes from `UpNext` in the core. `PlayerModel` owns the countdown, and going back into the video withdraws it.
+- `PlaybackProblem` turns failures into plain words. The engine's own messages only go to the log. The engine plays files with only sound, so `PlayerModel` stops those itself.
 - Keep one `AetherEngine` for the app's lifetime. Once a video has ended it must be loaded again. `PlayerModel` handles this.
 - Work on one milestone at a time (section 12). At the end, run the tests, report what works and what does not, give steps to check by hand, then stop for approval.
 - Do not add dependencies beyond section 3 without asking. Pin exact versions, and check the current README before using an API.
