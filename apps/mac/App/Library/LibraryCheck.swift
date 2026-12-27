@@ -200,7 +200,10 @@
         /// Clicks where a control is, as a mouse would.
         private static func click(fromRight right: Double, fromTop top: Double) {
             guard let window = PlayerWindow.current, let view = window.contentView else { return }
-            let place = CGPoint(x: view.bounds.width - right, y: window.contentLayoutRect.maxY - top)
+            click(in: window, at: CGPoint(x: view.bounds.width - right, y: window.contentLayoutRect.maxY - top))
+        }
+
+        private static func click(in window: NSWindow, at place: CGPoint) {
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 guard let event = NSEvent.mouseEvent(
                     with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -212,19 +215,20 @@
 
         private static func checkSearchButton(savingTo folder: URL) async {
             await picture("before-click", in: folder)
-            click(fromRight: 92, fromTop: 44)
+            click(fromRight: 48, fromTop: 44)
             let popover = { NSApp.windows.first { $0.isVisible && $0.className.contains("Popover") } }
             await expect("the palette shows the themes") { popover() != nil }
             try? await Task.sleep(for: .milliseconds(600))
             if let window = popover() { WindowPicture.save(window, to: folder.appending(path: "themes-popover.png")) }
-            popover()?.close()
+            // "All Settings…" is at the bottom left.
+            if let window = popover() { click(in: window, at: CGPoint(x: 80, y: 40)) }
             let settings = { NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true } }
-            click(fromRight: 45, fromTop: 44)
-            await expect("the gear opens Settings") { settings() != nil }
+            await expect("and its button opens Settings") { settings() != nil }
             settings()?.close()
+            popover()?.close()
             PlayerWindow.show()
             try? await Task.sleep(for: .milliseconds(500))
-            click(fromRight: 354, fromTop: 44)
+            click(fromRight: 300, fromTop: 44)
             await expect("clicking Search opens it") { navigator.isSearching }
             await expect("and the field has the keyboard") { PlayerWindow.current?.firstResponder is NSText }
             await picture("clicked", in: folder)
@@ -237,7 +241,7 @@
             try? await Task.sleep(for: .milliseconds(500))
             // The page is at most 1000 wide, in the middle.
             let width = PlayerWindow.current?.contentView?.bounds.width ?? 0
-            click(fromRight: max(width - 1000, 0) / 2 + 167, fromTop: 36)
+            click(fromRight: max(width - 1000, 0) / 2 + 113, fromTop: 36)
             await expect("the show's own Search button opens it") { navigator.isSearching }
             navigator.searchText = "e1"
             await picture("search-in-show", in: folder)

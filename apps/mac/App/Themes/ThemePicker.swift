@@ -61,26 +61,24 @@ private struct ThemePreview: View {
     }
 }
 
-/// Themes and Settings, at the top of the library's screens.
-struct AppButtons: View {
-    @State private var showsThemes = false
+/// Opens the themes, at the top of the library's screens.
+struct ThemeButton: View {
+    @State private var isOpen = false
 
     var body: some View {
-        Button { showsThemes.toggle() } label: { icon("Themes", "paintpalette") }
-            .help("Themes")
-            .popover(isPresented: $showsThemes, arrowEdge: .bottom) {
-                ThemePicker()
-                    .padding(18)
-                    .frame(width: 440)
-                    .foregroundStyle(ThemeModel.shared.current.text)
-                    .tint(ThemeModel.shared.current.accent)
-                    .preferredColorScheme(ThemeModel.shared.current.isDark ? .dark : .light)
+        Button { isOpen.toggle() } label: { Label("Themes", systemImage: "paintpalette").labelStyle(.iconOnly) }
+            .help("Themes and settings")
+            .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 14) {
+                    ThemePicker()
+                    Divider()
+                    SettingsLink { Text("All Settings…") }
+                }
+                .padding(18)
+                .frame(width: 440)
+                .foregroundStyle(ThemeModel.shared.current.text)
+                .tint(ThemeModel.shared.current.accent)
+                .preferredColorScheme(ThemeModel.shared.current.isDark ? .dark : .light)
             }
-        SettingsLink { icon("Settings", "gearshape") }
-            .help("Settings (⌘,)")
-    }
-
-    private func icon(_ title: String, _ image: String) -> some View {
-        Label(title, systemImage: image).labelStyle(.iconOnly)
     }
 }

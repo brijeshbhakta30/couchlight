@@ -55,7 +55,7 @@ struct HomeView: View {
                 .help("Or start typing")
             Button("Open File…") { PlayerWindow.chooseVideo() }
             Button("Folders") { navigator.showsFolders = true }
-            AppButtons()
+            ThemeButton()
         }
         .buttonStyle(SurfaceButtonStyle())
         .padding(.horizontal, HomeLayout.margin)
