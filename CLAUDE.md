@@ -15,7 +15,7 @@ A Mac app that turns folders of local video files into a library of shows and mo
 
 ## Build and run
 
-Needs full Xcode, `brew install xcodegen`, and Node.js for the commit message checks (`npm install` once in the repository root).
+Needs full Xcode 27 or later (AetherEngine does not build with 26), `brew install xcodegen`, and Node.js for the commit message checks (`npm install` once in the repository root).
 
 ```sh
 # Test the core
