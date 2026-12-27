@@ -9,6 +9,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "CouchlightCore"),
+        // Prints how a folder would be sorted, for checking the name parser on real files.
+        .executableTarget(name: "list-library", dependencies: ["CouchlightCore"]),
         .testTarget(name: "CouchlightCoreTests", dependencies: ["CouchlightCore"]),
     ]
 )

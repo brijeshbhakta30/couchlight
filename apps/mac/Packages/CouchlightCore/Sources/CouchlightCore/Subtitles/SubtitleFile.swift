@@ -10,6 +10,8 @@ public struct SubtitleFile: Equatable, Sendable {
         case sameNameWithTags
         /// Inside a folder named after the video, within a subtitles folder.
         case ownFolder
+        /// Same season and episode number.
+        case sameEpisode
         /// The folder holds only this video.
         case onlyVideo
 
@@ -70,6 +72,7 @@ public enum SubtitleFinder {
             if !isBeside, isSame(parent.lastPathComponent, name) {
                 return tags.file(url, .ownFolder)
             }
+            if let file = sameEpisode(url, as: video) { return file }
             guard isOnlyVideo else { return nil }
             var file = tags.file(url, .onlyVideo)
             file.isCertain = !isBeside || subtitles.count == 1
@@ -81,6 +84,19 @@ public enum SubtitleFinder {
                 : $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent)
                     == .orderedAscending
         }
+    }
+
+    private static func sameEpisode(_ url: URL, as video: URL) -> SubtitleFile? {
+        let wanted = NameParser.parse(video.path), found = NameParser.parse(url.path)
+        guard !wanted.episodes.isEmpty, found.season == wanted.season,
+            found.episodes == wanted.episodes,
+            let marker = EpisodeMarker(in: stem(url), folderSeason: found.season)
+        else { return nil }
+        var file = Tags(endOf: marker.after).file(url, .sameEpisode)
+        // A file for another show can sit in the same folder. One without a title is fine.
+        let hasTitle = marker.before.contains { $0.isLetter || $0.isNumber }
+        file.isCertain = !hasTitle || GroupingKey.make(found.title) == GroupingKey.make(wanted.title)
+        return file
     }
 
     /// The file to turn on by itself, or `nil` if none is a safe choice.
@@ -123,6 +139,8 @@ private struct Tags {
     var isForced = false
     var isHearingImpaired = false
 
+    init() {}
+
     /// `nil` if the text holds anything that is not a tag, so "Film 2" is not taken for "Film".
     init?(all text: String) {
         for word in Self.words(text) where !read(word) { return nil }
@@ -130,6 +148,16 @@ private struct Tags {
 
     init(anyOf text: String) {
         for word in Self.words(text) { _ = read(word) }
+    }
+
+    /// Reads only the tags at the end, because words such as "it" and "no" also occur in titles.
+    init(endOf text: String) {
+        let words = Self.words(text)
+        let end = words.reversed().prefix {
+            var tags = Tags()
+            return $0 == "hi" || tags.read($0)
+        }
+        for word in end.reversed() { _ = read(word) }
     }
 
     func file(_ url: URL, _ match: SubtitleFile.Match) -> SubtitleFile {
